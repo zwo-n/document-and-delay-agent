@@ -35,6 +35,7 @@ export interface RequiredDocument {
   required: boolean;
   reason: string;
   regulation_reference: string;
+  source: 'ai' | 'manual';
 }
 
 export interface GeneratedDocument {
@@ -49,6 +50,7 @@ export interface UploadedDocument {
   id: number;
   file_name: string;
   file_type: string;
+  document_type: string | null;
   ocr_text: string;
   uploaded_at: string;
 }

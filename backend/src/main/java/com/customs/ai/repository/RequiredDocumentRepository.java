@@ -12,4 +12,6 @@ public interface RequiredDocumentRepository extends JpaRepository<RequiredDocume
     List<RequiredDocument> findByExportCaseId(Long exportCaseId);
 
     void deleteByExportCaseId(Long exportCaseId);
+
+    void deleteByExportCaseIdAndSource(Long exportCaseId, String source);
 }

@@ -27,6 +27,10 @@ public class UploadedDocument {
     @Column(name = "file_path", nullable = false, length = 500)
     private String filePath;
 
+    /** 이 업로드가 어떤 필요 서류 항목에 대응하는지 (RequiredDocument.documentType과 매칭용, 선택) */
+    @Column(name = "document_type", length = 100)
+    private String documentType;
+
     @Column(name = "ocr_text", columnDefinition = "TEXT")
     private String ocrText;
 

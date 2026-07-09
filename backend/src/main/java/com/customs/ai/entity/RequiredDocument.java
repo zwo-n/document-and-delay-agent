@@ -28,4 +28,9 @@ public class RequiredDocument {
 
     @Column(name = "regulation_reference", columnDefinition = "TEXT")
     private String regulationReference;
+
+    /** 이 항목의 출처: "ai" (AI 추천) 또는 "manual" (사용자 직접 추가) */
+    @Column(length = 20)
+    @Builder.Default
+    private String source = "ai";
 }

@@ -19,16 +19,17 @@ public class MockAIProvider implements AIProvider {
     @Override
     public String generateDocument(String documentType, Map<String, Object> context) {
         try {
+            // 표기 방식(대소문자, 공백/언더스코어)에 관계없이 서류 유형을 인식
+            String normalized = documentType == null ? "" : documentType.trim().toLowerCase();
             Map<String, Object> result;
-            if ("commercial_invoice".equals(documentType)) {
+            if (normalized.contains("commercial") || normalized.contains("invoice") || normalized.contains("송장")) {
                 result = generateCommercialInvoice(context);
-            } else if ("packing_list".equals(documentType)) {
+            } else if (normalized.contains("packing") || normalized.contains("포장")) {
                 result = generatePackingList(context);
+            } else if (normalized.contains("origin") || normalized.contains("원산지")) {
+                result = generateCertificateOfOrigin(context);
             } else {
-                result = new LinkedHashMap<>();
-                result.put("document_type", documentType);
-                result.put("content", "Generated content");
-                result.put("data", context);
+                result = generateGenericDocument(documentType, context);
             }
             return objectMapper.writeValueAsString(result);
         } catch (JsonProcessingException e) {
@@ -122,6 +123,33 @@ public class MockAIProvider implements AIProvider {
         result.put("number_of_packages", Math.max(1, quantity / 10));
         result.put("package_type", "Carton Box");
         result.put("dimensions", "40x30x30 cm");
+        return result;
+    }
+
+    private Map<String, Object> generateCertificateOfOrigin(Map<String, Object> ctx) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("document_type", "Certificate of Origin");
+        result.put("certificate_number", "CO-" + ctx.getOrDefault("case_id", "001"));
+        result.put("date", ctx.getOrDefault("created_at", "2026-01-01"));
+        result.put("exporter", ctx.getOrDefault("exporter_info", new HashMap<>()));
+        result.put("importer", ctx.getOrDefault("importer_info", new HashMap<>()));
+        result.put("item_name", ctx.getOrDefault("item_name", ""));
+        result.put("hs_code", ctx.getOrDefault("hs_code", ""));
+        result.put("origin_country", ctx.getOrDefault("origin_country", ""));
+        result.put("quantity", ctx.getOrDefault("quantity", 0));
+        result.put("unit", ctx.getOrDefault("unit", ""));
+        return result;
+    }
+
+    private Map<String, Object> generateGenericDocument(String documentType, Map<String, Object> ctx) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("document_type", documentType);
+        result.put("date", ctx.getOrDefault("created_at", "2026-01-01"));
+        result.put("exporter", ctx.getOrDefault("exporter_info", new HashMap<>()));
+        result.put("importer", ctx.getOrDefault("importer_info", new HashMap<>()));
+        result.put("item_name", ctx.getOrDefault("item_name", ""));
+        result.put("hs_code", ctx.getOrDefault("hs_code", ""));
+        result.put("note", "이 서류 유형은 아직 전용 템플릿이 없어 기본 정보로 초안이 생성되었습니다. 직접 내용을 보완해주세요.");
         return result;
     }
 

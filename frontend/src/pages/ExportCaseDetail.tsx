@@ -2,9 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { exportCasesAPI } from '../api/client';
 import type { ExportCase } from '../types';
-import DocumentRecommendation from './DocumentRecommendation';
-import DocumentGeneration from './DocumentGeneration';
-import DocumentUpload from './DocumentUpload';
+import DocumentManagement from './DocumentManagement';
 import DocumentValidation from './DocumentValidation';
 import RiskPrediction from './RiskPrediction';
 import ReviewReportPage from './ReviewReport';
@@ -12,9 +10,7 @@ import CustomsHistoryPage from './CustomsHistory';
 
 const STEPS = [
   { key: 'info', label: '기본 정보' },
-  { key: 'recommend', label: '서류 추천' },
-  { key: 'generate', label: '서류 생성' },
-  { key: 'upload', label: '서류 업로드' },
+  { key: 'documents', label: '서류 관리' },
   { key: 'validate', label: '서류 검토' },
   { key: 'risk', label: '지연 위험도' },
   { key: 'report', label: '보고서' },
@@ -64,9 +60,7 @@ export default function ExportCaseDetail() {
       {/* Step Content */}
       <div style={{ background: 'white', padding: 24, borderRadius: 8, boxShadow: '0 1px 3px rgba(0,0,0,0.1)', minHeight: 300 }}>
         {activeStep === 'info' && <CaseInfo data={caseData} />}
-        {activeStep === 'recommend' && <DocumentRecommendation caseId={caseId} />}
-        {activeStep === 'generate' && <DocumentGeneration caseId={caseId} />}
-        {activeStep === 'upload' && <DocumentUpload caseId={caseId} />}
+        {activeStep === 'documents' && <DocumentManagement caseId={caseId} />}
         {activeStep === 'validate' && <DocumentValidation caseId={caseId} />}
         {activeStep === 'risk' && <RiskPrediction caseId={caseId} />}
         {activeStep === 'report' && <ReviewReportPage caseId={caseId} />}

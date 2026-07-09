@@ -127,15 +127,31 @@ public class ExportCaseController {
     public List<Map<String, Object>> recommendDocuments(@PathVariable Long caseId) {
         ExportCase c = getCaseOrThrow(caseId);
         List<RequiredDocument> docs = regulationSearchService.recommendDocuments(c);
-        return docs.stream().map(d -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", d.getId());
-            m.put("document_type", d.getDocumentType());
-            m.put("required", d.getRequired());
-            m.put("reason", d.getReason());
-            m.put("regulation_reference", d.getRegulationReference());
-            return m;
-        }).toList();
+        return docs.stream().map(this::requiredDocToMap).toList();
+    }
+
+    @GetMapping("/{caseId}/required-documents")
+    public List<Map<String, Object>> getRequiredDocuments(@PathVariable Long caseId) {
+        return regulationSearchService.getRequiredDocuments(caseId).stream()
+                .map(this::requiredDocToMap).toList();
+    }
+
+    @PostMapping("/{caseId}/required-documents")
+    public Map<String, Object> addRequiredDocument(@PathVariable Long caseId,
+                                                    @RequestBody RequiredDocumentCreateRequest request) {
+        getCaseOrThrow(caseId);
+        RequiredDocument doc = regulationSearchService.addManualDocument(
+                caseId, request.getDocumentType(), request.getRequired(), request.getReason());
+        return requiredDocToMap(doc);
+    }
+
+    @DeleteMapping("/{caseId}/required-documents/{docId}")
+    public Map<String, Object> deleteRequiredDocument(@PathVariable Long caseId, @PathVariable Long docId) {
+        boolean deleted = regulationSearchService.deleteRequiredDocument(caseId, docId);
+        if (!deleted) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "서류 항목을 찾을 수 없습니다.");
+        }
+        return Map.of("deleted", true, "id", docId);
     }
 
     // === Document Generation ===
@@ -145,6 +161,14 @@ public class ExportCaseController {
         ExportCase c = getCaseOrThrow(caseId);
         List<GeneratedDocument> docs = documentGenerationService.generateDocuments(c);
         return docs.stream().map(this::generatedDocToMap).toList();
+    }
+
+    /** 필요 서류 목록의 특정 한 항목만 생성 (행별 "서류 생성" 버튼) */
+    @PostMapping("/{caseId}/generate-documents/{documentType}")
+    public Map<String, Object> generateSingleDocument(@PathVariable Long caseId, @PathVariable String documentType) {
+        ExportCase c = getCaseOrThrow(caseId);
+        GeneratedDocument doc = documentGenerationService.generateSingleDocument(c, documentType);
+        return generatedDocToMap(doc);
     }
 
     @GetMapping("/{caseId}/documents")
@@ -172,10 +196,11 @@ public class ExportCaseController {
 
     @PostMapping("/{caseId}/upload-document")
     public Map<String, Object> uploadDocument(@PathVariable Long caseId,
-                                              @RequestParam("file") MultipartFile file) throws IOException {
+                                              @RequestParam("file") MultipartFile file,
+                                              @RequestParam(value = "document_type", required = false) String documentType) throws IOException {
         getCaseOrThrow(caseId);
 
-        Path uploadPath = Paths.get(uploadDir);
+        Path uploadPath = Paths.get(uploadDir).toAbsolutePath();
         Files.createDirectories(uploadPath);
 
         String ext = "";
@@ -194,31 +219,18 @@ public class ExportCaseController {
                 .fileName(origName != null ? origName : "unknown")
                 .fileType(file.getContentType())
                 .filePath(filePath.toString())
+                .documentType(documentType)
                 .ocrText(ocrText)
                 .build();
-        // Save via repository - inject needed
         doc = uploadedDocumentRepository.save(doc);
 
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("id", doc.getId());
-        result.put("file_name", doc.getFileName());
-        result.put("file_type", doc.getFileType());
-        result.put("ocr_text", doc.getOcrText());
-        result.put("uploaded_at", doc.getUploadedAt().toString());
-        return result;
+        return uploadedDocToMap(doc);
     }
 
     @GetMapping("/{caseId}/uploaded-documents")
     public List<Map<String, Object>> getUploadedDocuments(@PathVariable Long caseId) {
-        return uploadedDocumentRepository.findByExportCaseId(caseId).stream().map(d -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", d.getId());
-            m.put("file_name", d.getFileName());
-            m.put("file_type", d.getFileType());
-            m.put("ocr_text", d.getOcrText());
-            m.put("uploaded_at", d.getUploadedAt().toString());
-            return m;
-        }).toList();
+        return uploadedDocumentRepository.findByExportCaseId(caseId).stream()
+                .map(this::uploadedDocToMap).toList();
     }
 
     // === Validation ===
@@ -367,6 +379,28 @@ public class ExportCaseController {
         m.put("suggestion", i.getSuggestion());
         m.put("auto_fixable", i.getAutoFixable());
         m.put("resolved", i.getResolved());
+        return m;
+    }
+
+    private Map<String, Object> requiredDocToMap(RequiredDocument d) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", d.getId());
+        m.put("document_type", d.getDocumentType());
+        m.put("required", d.getRequired());
+        m.put("reason", d.getReason());
+        m.put("regulation_reference", d.getRegulationReference());
+        m.put("source", d.getSource());
+        return m;
+    }
+
+    private Map<String, Object> uploadedDocToMap(UploadedDocument d) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", d.getId());
+        m.put("file_name", d.getFileName());
+        m.put("file_type", d.getFileType());
+        m.put("document_type", d.getDocumentType());
+        m.put("ocr_text", d.getOcrText());
+        m.put("uploaded_at", d.getUploadedAt().toString());
         return m;
     }
 

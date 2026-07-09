@@ -52,6 +52,35 @@ public class DocumentGenerationService {
         return generated;
     }
 
+    /**
+     * 필요 서류 목록의 특정 항목 하나를 생성 (행별 "서류 생성" 버튼용).
+     * documentType은 정규화하여 저장/조회하므로 "Commercial Invoice", "commercial_invoice" 등
+     * 표기가 달라도 동일 서류로 매칭된다.
+     */
+    public GeneratedDocument generateSingleDocument(ExportCase exportCase, String documentType) {
+        String normalizedType = normalizeDocType(documentType);
+        Map<String, Object> context = buildContext(exportCase);
+        String content = aiProvider.generateDocument(normalizedType, context);
+
+        Optional<GeneratedDocument> existing = repository.findByExportCaseIdAndDocumentType(
+                exportCase.getId(), normalizedType);
+
+        if (existing.isPresent()) {
+            GeneratedDocument doc = existing.get();
+            doc.setContent(content);
+            doc.setVersion(doc.getVersion() + 1);
+            return repository.save(doc);
+        }
+
+        GeneratedDocument doc = GeneratedDocument.builder()
+                .exportCaseId(exportCase.getId())
+                .documentType(normalizedType)
+                .content(content)
+                .version(1)
+                .build();
+        return repository.save(doc);
+    }
+
     public List<GeneratedDocument> getDocuments(Long caseId) {
         return repository.findByExportCaseId(caseId);
     }
@@ -62,6 +91,19 @@ public class DocumentGenerationService {
             doc.setVersion(doc.getVersion() + 1);
             return repository.save(doc);
         });
+    }
+
+    /**
+     * 서류 유형 문자열을 표기 방식과 무관하게 비교/저장 가능한 키로 정규화.
+     * 예) "Commercial Invoice" -> "commercial_invoice"
+     */
+    public static String normalizeDocType(String type) {
+        if (type == null) return "";
+        String normalized = type.trim().toLowerCase()
+                .replaceAll("[^a-z0-9가-힣]+", "_")
+                .replaceAll("_+", "_")
+                .replaceAll("^_|_$", "");
+        return normalized.isEmpty() ? type : normalized;
     }
 
     private Map<String, Object> buildContext(ExportCase c) {
