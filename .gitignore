@@ -1,0 +1,23 @@
+# Java / Gradle
+backend/build/
+backend/.gradle/
+backend/customs_ai.mv.db
+backend/customs_ai.trace.db
+backend/uploads/
+
+# Python (legacy)
+__pycache__/
+*.pyc
+*.pyo
+venv/
+*.db
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
