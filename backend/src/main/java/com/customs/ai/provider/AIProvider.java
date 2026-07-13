@@ -21,4 +21,25 @@ public interface AIProvider {
 
     /** 검토 보고서 요약 생성 */
     String generateReportSummary(Map<String, Object> caseData, List<Map<String, Object>> issues);
+
+    /**
+     * 범용 프롬프트 호출 (지연 예측 등 자유 형식 프롬프트에 사용).
+     * Bedrock 연동 시 직접 Claude에 프롬프트를 보내고 응답을 받음.
+     * Mock에서는 빈 문자열 반환.
+     */
+    default String invoke(String prompt) {
+        return "";
+    }
+
+    /**
+     * HS Code와 품목명의 일치 여부를 판정.
+     * 로컬 데이터 조회로는 자연어 수준의 매칭이 어렵기 때문에 LLM에 위임.
+     */
+    default HsCodeValidationResult validateHsCode(String itemName, String hsCode,
+                                                   String hsCodeDescription, List<String> categoryNames) {
+        return new HsCodeValidationResult("uncertain", "AI 검증 미지원 (Mock 모드)");
+    }
+
+    /** HS Code 검증 결과 레코드 */
+    record HsCodeValidationResult(String judgment, String reason) {}
 }

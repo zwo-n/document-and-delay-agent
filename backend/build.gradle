@@ -23,10 +23,11 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
 
-    // AWS SDK v2 - S3 + DynamoDB Enhanced Client
+    // AWS SDK v2 - S3 + DynamoDB Enhanced Client + Bedrock Runtime
     implementation "software.amazon.awssdk:s3:${awsSdkVersion}"
     implementation "software.amazon.awssdk:dynamodb-enhanced:${awsSdkVersion}"
     implementation "software.amazon.awssdk:sts:${awsSdkVersion}"
+    implementation "software.amazon.awssdk:bedrockruntime:${awsSdkVersion}"
 
     compileOnly 'org.projectlombok:lombok:1.18.38'
     annotationProcessor 'org.projectlombok:lombok:1.18.38'

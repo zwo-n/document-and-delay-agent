@@ -3,10 +3,14 @@ package com.customs.ai.service;
 import com.customs.ai.model.Project;
 import com.customs.ai.model.ProjectDocument;
 import com.customs.ai.provider.AIProvider;
+import com.customs.ai.provider.HsCodeDataProvider;
+import com.customs.ai.provider.HskRelatedLawsProvider;
 import com.customs.ai.provider.RegulationSearchProvider;
 import com.customs.ai.repository.DocumentRepository;
 import com.customs.ai.service.S3StorageService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -26,19 +30,26 @@ public class DocumentService {
 
     private static final DateTimeFormatter TS = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
     private static final String GENERAL = ProjectDocument.GENERAL_DOCUMENT_TYPE;
+    private static final Logger log = LoggerFactory.getLogger(DocumentService.class);
 
     private final RegulationSearchProvider searchProvider;
     private final AIProvider aiProvider;
+    private final HsCodeDataProvider hsCodeDataProvider;
+    private final HskRelatedLawsProvider hskRelatedLawsProvider;
     private final DocumentRepository documentRepository;
     private final S3StorageService s3StorageService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public DocumentService(RegulationSearchProvider searchProvider,
                             AIProvider aiProvider,
+                            HsCodeDataProvider hsCodeDataProvider,
+                            HskRelatedLawsProvider hskRelatedLawsProvider,
                             DocumentRepository documentRepository,
                             S3StorageService s3StorageService) {
         this.searchProvider = searchProvider;
         this.aiProvider = aiProvider;
+        this.hsCodeDataProvider = hsCodeDataProvider;
+        this.hskRelatedLawsProvider = hskRelatedLawsProvider;
         this.documentRepository = documentRepository;
         this.s3StorageService = s3StorageService;
     }
@@ -274,7 +285,9 @@ public class DocumentService {
     public List<Map<String, Object>> validate(Project project) {
         List<Map<String, Object>> generalIssues = new ArrayList<>();
         generalIssues.addAll(validateBasicInfo(project));
+        generalIssues.addAll(validateHsCode(project));
         generalIssues.addAll(validateRegulations(project));
+        generalIssues.addAll(validateRequiredDocuments(project));
 
         List<ProjectDocument> documents = documentRepository.findByProjectId(project.getProjectId());
         List<Map<String, Object>> crossDocIssues = validateCrossDocuments(documents);
@@ -438,6 +451,159 @@ public class DocumentService {
             }
         }
         return issues;
+    }
+
+    // ===== HS Code 검증 (로컬 데이터 + AI) =====
+
+    private List<Map<String, Object>> validateHsCode(Project p) {
+        List<Map<String, Object>> issues = new ArrayList<>();
+
+        String hsCode = p.getHsCode();
+        String itemName = p.getItem();
+
+        if (isBlank(hsCode) || isBlank(itemName)) {
+            return issues;
+        }
+
+        // 1단계: HS Code 존재 여부 확인 (로컬 데이터)
+        if (!hsCodeDataProvider.isValidCode(hsCode)) {
+            issues.add(createIssue("HIGH", "invalid_hs_code",
+                    String.format("입력된 HS Code '%s'가 유효하지 않습니다. 관세청 HS 부호 데이터에 존재하지 않는 코드입니다.", hsCode),
+                    String.format("hs_code='%s', 데이터 총 %d건에서 미발견", hsCode, hsCodeDataProvider.getTotalCount()),
+                    "관세청 HS Code 조회 시스템에서 정확한 코드를 확인해주세요.", false));
+            return issues;
+        }
+
+        // 2단계: AI를 통한 품목명-HS Code 일치 판정
+        var entryOpt = hsCodeDataProvider.findByExactCode(hsCode);
+        String hsDescription = entryOpt.map(HsCodeDataProvider.HsCodeEntry::nameKr).orElse("");
+        List<String> categoryNames = hsCodeDataProvider.getCategoryNames(hsCode);
+
+        AIProvider.HsCodeValidationResult result = aiProvider.validateHsCode(
+                itemName, hsCode, hsDescription, categoryNames);
+
+        if ("mismatch".equals(result.judgment())) {
+            issues.add(createIssue("HIGH", "hs_code_item_mismatch",
+                    String.format("품목명 '%s'과(와) HS Code '%s'가 일치하지 않습니다.", itemName, hsCode),
+                    result.reason(),
+                    "품목에 맞는 정확한 HS Code를 재조회하거나, 품목명을 수정해주세요.", false));
+        } else if ("uncertain".equals(result.judgment())) {
+            issues.add(createIssue("MEDIUM", "hs_code_uncertain",
+                    String.format("품목명 '%s'과(와) HS Code '%s'의 일치 여부를 자동 판단할 수 없습니다.", itemName, hsCode),
+                    result.reason(),
+                    "HS Code 분류 전문가에게 확인하거나 관세청에 문의해주세요.", false));
+        }
+
+        return issues;
+    }
+
+    // ===== 법령 기반 필요서류 목록 검증 =====
+
+    private List<Map<String, Object>> validateRequiredDocuments(Project project) {
+        List<Map<String, Object>> issues = new ArrayList<>();
+
+        String hsCode = project.getHsCode();
+        if (isBlank(hsCode)) {
+            return issues;
+        }
+
+        boolean isImport = !isKorea(project.getExportCountry());
+        log.info("validateRequiredDocuments: HS Code={}, isImport={}", hsCode, isImport);
+
+        List<HskRelatedLawsProvider.RequiredDocumentResult> requiredDocs =
+                hskRelatedLawsProvider.getRequiredDocuments(hsCode, isImport);
+
+        if (requiredDocs.isEmpty()) {
+            return issues;
+        }
+
+        // 기존 AI 추천 필요서류 확인
+        List<ProjectDocument> existingDocs = documentRepository.findByProjectId(project.getProjectId());
+        Set<String> availableDocTypes = new java.util.HashSet<>();
+        for (ProjectDocument doc : existingDocs) {
+            if (doc.getDocumentType() != null) availableDocTypes.add(doc.getDocumentType().toLowerCase());
+            if (doc.getFileName() != null) availableDocTypes.add(doc.getFileName().toLowerCase());
+        }
+
+        String now = LocalDateTime.now().format(TS);
+
+        for (HskRelatedLawsProvider.RequiredDocumentResult docResult : requiredDocs) {
+            for (String reqDoc : docResult.requiredDocuments()) {
+                // Documents 테이블에 필요서류 등록
+                String docType = reqDoc.replaceAll("[\\s·()]", "_");
+                Optional<ProjectDocument> existing = documentRepository.findByProjectIdAndDocumentType(
+                        project.getProjectId(), docType);
+                if (existing.isEmpty()) {
+                    ProjectDocument rd = ProjectDocument.builder()
+                            .projectId(project.getProjectId())
+                            .documentType(docType)
+                            .required(true)
+                            .reason(String.format("관련법령: %s (%s)", docResult.lawName(), docResult.description()))
+                            .regulationReference(String.format("세관장확인물품 지정고시, 담당기관: %s", docResult.authority()))
+                            .source("AI")
+                            .createdAt(now)
+                            .updatedAt(now)
+                            .build();
+                    documentRepository.save(rd);
+                }
+
+                // 서류 존재 여부 체크
+                boolean found = availableDocTypes.stream()
+                        .anyMatch(available -> matchesDocument(available, reqDoc));
+
+                if (!found) {
+                    issues.add(createIssue("HIGH", "missing_required_document",
+                            String.format("'%s' 법령에 따라 '%s'이(가) 필요하나 제출되지 않았습니다.",
+                                    docResult.lawName(), reqDoc),
+                            String.format("HS Code: %s, 관련법령: %s, 담당기관: %s",
+                                    hsCode, docResult.lawName(), docResult.authority()),
+                            String.format("%s에서 해당 서류를 발급받아 제출해주세요.", docResult.authority()),
+                            false));
+                }
+            }
+        }
+
+        if (!requiredDocs.isEmpty()) {
+            String lawNames = requiredDocs.stream()
+                    .map(HskRelatedLawsProvider.RequiredDocumentResult::lawName)
+                    .distinct()
+                    .collect(java.util.stream.Collectors.joining(", "));
+            log.info("HS Code {} → 세관장확인 대상. 관련법령: {}", hsCode, lawNames);
+        }
+
+        return issues;
+    }
+
+    private boolean matchesDocument(String available, String required) {
+        String normalizedReq = required.replaceAll("[\\s·()]", "").toLowerCase();
+        String normalizedAvail = available.replaceAll("[\\s·()]", "").toLowerCase();
+
+        String[] keywords = normalizedReq.split("의|장의|또는");
+        for (String keyword : keywords) {
+            if (keyword.length() > 3 && normalizedAvail.contains(keyword)) {
+                return true;
+            }
+        }
+
+        List<String> coreTerms = List.of(
+                "검역증명서", "수입신고확인증", "수출허가증", "수입허가증", "표준통관예정보고서",
+                "요건확인서", "확인물품확인증", "안전인증확인서", "적합성평가확인",
+                "수입승인서", "수출승인서", "품목등록증", "신고필증", "면제확인서"
+        );
+        for (String term : coreTerms) {
+            if (normalizedReq.contains(term) && normalizedAvail.contains(term)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private boolean isKorea(String country) {
+        if (country == null) return true;
+        String lower = country.toLowerCase().trim();
+        return lower.equals("korea") || lower.equals("한국") || lower.equals("kr")
+                || lower.equals("south korea") || lower.equals("대한민국");
     }
 
     private Map<String, Object> createIssue(String severity, String issueType, String message,

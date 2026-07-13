@@ -3,6 +3,7 @@ package com.customs.ai.provider.impl;
 import com.customs.ai.provider.AIProvider;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
@@ -12,6 +13,7 @@ import java.util.*;
  * 실제 배포 시 Amazon Bedrock Provider로 교체.
  */
 @Component
+@ConditionalOnProperty(name = "ai.provider", havingValue = "mock", matchIfMissing = true)
 public class MockAIProvider implements AIProvider {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
