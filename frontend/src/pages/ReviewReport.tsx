@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { generateReport, getReport } from '../api/client';
 import type { ReviewReport } from '../types';
 
-export default function ReviewReportPage({ caseId }: { caseId: number }) {
+export default function ReviewReportPage({ caseId }: { caseId: string }) {
   const [report, setReport] = useState<ReviewReport | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -19,7 +19,7 @@ export default function ReviewReportPage({ caseId }: { caseId: number }) {
   };
 
   const handleDownload = () => {
-    if (!report) return;
+    if (!report || !report.report_content) return;
     const blob = new Blob([report.report_content], { type: 'text/markdown' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = `report_case_${caseId}.md`; a.click();
@@ -27,7 +27,7 @@ export default function ReviewReportPage({ caseId }: { caseId: number }) {
   };
 
   const handleCopy = () => {
-    if (!report) return;
+    if (!report || !report.report_content) return;
     navigator.clipboard.writeText(report.report_content);
     alert('보고서가 클립보드에 복사되었습니다.');
   };

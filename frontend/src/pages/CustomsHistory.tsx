@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createCustomsHistory, getCustomsHistory } from '../api/client';
 import type { CustomsHistory } from '../types';
 
-export default function CustomsHistoryPage({ caseId }: { caseId: number }) {
+export default function CustomsHistoryPage({ caseId }: { caseId: string }) {
   const [history, setHistory] = useState<CustomsHistory | null>(null);
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({

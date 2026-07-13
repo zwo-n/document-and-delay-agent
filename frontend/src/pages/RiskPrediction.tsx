@@ -8,7 +8,7 @@ const RISK_STYLE: Record<string, { label: string; color: string; bg: string }> =
   high: { label: '높음', color: '#c62828', bg: '#ffebee' },
 };
 
-export default function RiskPrediction({ caseId }: { caseId: number }) {
+export default function RiskPrediction({ caseId }: { caseId: string }) {
   const [risk, setRisk] = useState<RiskType | null>(null);
   const [loading, setLoading] = useState(false);
 
