@@ -138,3 +138,69 @@ ai_provider = BedrockAIProvider(model_id="anthropic.claude-3-sonnet")
 - 한일 FTA/RCEP 원산지 증명 요건
 - 일본 수입 통관 기본 요건
 - HS Code 불일치 주의사항
+
+## Bedrock 문서 추출 모듈 (Document Agent)
+
+`bedrock/` 폴더는 Amazon Bedrock(Claude)을 이용해 통관 서류 PDF에서 구조화된 정보를 추출하는 스크립트 모음입니다. AWS 계정 연동 여부와 무관하게 Mock 모드로 개발/테스트할 수 있도록 설계했습니다.
+
+```
+bedrock/
+  schemas.py       # 문서 타입별 추출 스키마 (base + 9종 확장)
+  extractor.py     # Bedrock 호출 로직 (call_bedrock / call_bedrock_mock)
+  batch_test.py    # "테스트:검증용 문서/" 9개 PDF 순회 테스트
+  validator.py     # 필수 필드 검증 유틸
+check_aws_connection.py   # bedrock-runtime 연결 헬스체크
+output/                   # 추출 결과 JSON 저장 위치
+```
+
+### Mock 모드로 실행하기 (AWS 계정 없이도 가능)
+
+```bash
+cd customs-ai-agent
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+
+cp .env.example .env   # USE_MOCK=true (기본값) 그대로 사용
+
+python3 bedrock/batch_test.py
+```
+
+`output/{문서타입}.json` 형식으로 9개 결과 파일이 생성되고, 콘솔에 성공/실패 여부와 소요 시간이 출력됩니다. Mock 모드에서는 실제 PDF 내용을 읽지 않고 파일 존재 여부만 확인한 뒤, 스키마에 맞춘 더미 값을 채워 반환합니다.
+
+### 실제 Bedrock 모드로 전환하기
+
+1. AWS 계정 로그인 및 Bedrock 모델 액세스 활성화 후, 아래 중 하나로 자격증명을 설정합니다.
+   - `.env`에 `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` 직접 입력, 또는
+   - `aws configure` 로 기본 프로파일 설정 (이 경우 `.env`의 자격증명 항목은 비워둠)
+2. `.env`에서 `USE_MOCK=false` 로 변경하고, 필요 시 `BEDROCK_MODEL_ID` / `AWS_REGION`을 조정합니다.
+3. 연결이 정상인지 먼저 확인합니다.
+   ```bash
+   python3 check_aws_connection.py
+   ```
+4. 정상 확인 후 동일하게 배치 테스트를 실행하면 실제 Bedrock 호출로 전환됩니다.
+   ```bash
+   python3 bedrock/batch_test.py
+   ```
+
+### 필수 필드 검증
+
+```python
+from bedrock.validator import validate_extraction
+import json
+
+data = json.load(open("output/commercial_invoice.json", encoding="utf-8"))
+print(validate_extraction("commercial_invoice", data))
+# {'doc_type': 'commercial_invoice', 'valid': True, 'missing_fields': []}
+```
+
+Mock 모드로 생성한 결과에도 동일하게 사용할 수 있습니다.
+
+### 현재 스키마 상세화 상태
+
+| 문서 타입 | 상태 |
+|-----------|------|
+| 상업송장 (commercial_invoice) | 상세 필드 정의 완료 |
+| 포장명세서 (packing_list) | 상세 필드 정의 완료 |
+| 수출신고서·수출신고필증 (export_declaration) | 상세 필드 정의 완료 |
+| 가격신고서 / 간이수출신고서 / 관세감면신청서 / 국내제조(포괄)확인서 / 선하증권 / 원산지증명서 | 공통(base) 필드만 정의, 추가 필드는 `bedrock/schemas.py`에서 확장 예정 |
