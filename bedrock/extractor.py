@@ -529,3 +529,214 @@ def extract_template_structure(
         "error": last_error,
         "raw_response": last_raw_response,
     }
+
+
+# ===========================================================================
+# 목적 C. 템플릿(templates/*.json) 기반 값 추출
+# ===========================================================================
+#
+# 목적 A(call_bedrock 등)는 schemas.py의 DOCUMENT_SCHEMAS(코드로 정의된 스키마)를
+# 기준으로 값을 추출하고, 목적 B(extract_template_structure 등)는 견본 서식에서
+# 필드 구조 자체를 뽑아 templates/*.json 초안을 만든다.
+#
+# 이 섹션은 목적 B의 결과물인 templates/*.json (필드 구조)을 "그대로" 추출
+# 스키마로 사용해서, 값이 채워진 완성된 문서에서 실제 값을 뽑아내는 세 번째
+# 경로다. schemas.py를 사람이 아직 다듬지 않은 문서 타입이라도, templates/에
+# 초안만 있으면 바로 값 추출을 시도해볼 수 있다는 점이 목적 A와 다르다.
+#
+# 목적 A/B의 기존 함수는 이 섹션에서 전혀 수정하지 않으며,
+# bedrock/extract_values_from_document.py 에서만 아래 함수들을 사용한다.
+
+
+def _template_fields_to_prompt_block(fields: list, indent: str = "") -> str:
+    """templates/*.json의 "fields" 배열을 사람이 읽기 쉬운 필드 설명 텍스트로 변환한다.
+
+    _schema_to_prompt_block()과 목적은 같지만, DocSchema(dict) 형태가 아니라
+    templates/*.json의 필드 리스트(field_name/field_key/data_type/description/
+    is_repeated/fields) 형태를 입력으로 받는다는 점이 다르다.
+    """
+
+    lines = []
+    for field in fields:
+        field_key = field.get("field_key", "")
+        field_name = field.get("field_name", "")
+        data_type = field.get("data_type", "string")
+        description = field.get("description", "")
+        lines.append(f'{indent}- {field_key} ("{field_name}", {data_type}): {description}')
+        if data_type == "array" and field.get("fields"):
+            lines.append(f"{indent}  각 항목(item)은 다음 필드를 가진다:")
+            lines.append(_template_fields_to_prompt_block(field["fields"], indent=indent + "    "))
+    return "\n".join(lines)
+
+
+def build_value_extraction_prompt_from_template(template_data: Dict[str, Any]) -> str:
+    """templates/*.json 의 필드 구조를 기준으로 "값 추출" 프롬프트를 생성한다.
+
+    build_prompt()가 schemas.py의 DOCUMENT_SCHEMAS를 사용하는 것과 대응되지만,
+    입력이 templates/*.json (목적 B의 결과물) 이라는 점이 다르다.
+    """
+
+    doc_type_label = template_data.get("document_type", "통관 서류")
+    fields = template_data.get("fields", [])
+    fields_block = _template_fields_to_prompt_block(fields)
+
+    return (
+        f"당신은 한국 통관 서류를 분석하는 전문가입니다.\n"
+        f"첨부된 PDF는 '{doc_type_label}' 문서이며, 실제 값이 채워진 완성된 문서입니다.\n\n"
+        f"아래 필드 목록에 맞춰 문서에 실제로 적힌 값을 추출하세요.\n"
+        f"필드 목록 (형식: field_key (\"필드명\", 데이터타입): 설명):\n{fields_block}\n\n"
+        "규칙:\n"
+        "1. 반드시 위 field_key를 key로 사용하는 JSON 객체 하나만 출력하세요.\n"
+        "2. data_type이 array인 필드는 문서에 표/여러 줄로 반복되는 항목들을 원소로 하는 "
+        "JSON 배열로 출력하고, 각 원소는 하위 field_key를 key로 갖는 객체로 표현하세요.\n"
+        "3. 문서에서 값을 찾을 수 없는 필드는 null로 채우세요.\n"
+        "4. 설명, 마크다운 코드블록, 그 외 어떤 텍스트도 포함하지 말고 JSON만 출력하세요.\n"
+    )
+
+
+def extract_values_with_template(
+    pdf_path: str, template_data: Dict[str, Any], doc_name: Optional[str] = None
+) -> Dict[str, Any]:
+    """templates/*.json 의 필드 구조를 기준으로, 완성된 문서 PDF에서 실제 값을 추출한다
+    (실제 Amazon Bedrock Converse API 호출).
+
+    call_bedrock()과 파일 읽기/Converse 호출/JSON 파싱(1회 재시도) 구조는 동일하지만,
+    schemas.py 대신 templates/*.json 데이터를 직접 인자로 받는다는 점이 다르다.
+
+    Returns:
+        {
+            "success": bool,
+            "data": dict | None,       # field_key를 key로 갖는 추출된 값
+            "error": str | None,
+            "mock": False,
+            "raw_response": str | None,
+        }
+    """
+
+    if not os.path.isfile(pdf_path):
+        return {
+            "success": False,
+            "data": None,
+            "error": f"파일을 찾을 수 없습니다: {pdf_path}",
+            "mock": False,
+            "raw_response": None,
+        }
+
+    with open(pdf_path, "rb") as f:
+        pdf_bytes = f.read()
+
+    doc_type_label = template_data.get("document_type", "Document")
+    safe_doc_name = doc_name if doc_name else _sanitize_template_doc_name(doc_type_label)
+    prompt = build_value_extraction_prompt_from_template(template_data)
+    model_id = get_model_id()
+
+    client = _get_bedrock_client()
+
+    last_raw_response: Optional[str] = None
+    last_error: Optional[str] = None
+
+    for attempt in range(MAX_JSON_RETRIES + 1):
+        try:
+            if attempt == 0:
+                raw_response = _converse(client, model_id, pdf_bytes, safe_doc_name, prompt)
+            else:
+                retry_prompt = (
+                    prompt
+                    + "\n\n이전 응답은 유효한 JSON이 아니었습니다. 이전 응답:\n"
+                    + f"{last_raw_response}\n\n"
+                    "다시, 오직 유효한 JSON 객체만 출력하세요. 다른 텍스트는 절대 포함하지 마세요."
+                )
+                raw_response = _converse(client, model_id, pdf_bytes, safe_doc_name, retry_prompt)
+
+            last_raw_response = raw_response
+            data = _extract_json(raw_response)
+            return {
+                "success": True,
+                "data": data,
+                "error": None,
+                "mock": False,
+                "raw_response": raw_response,
+            }
+        except json.JSONDecodeError as exc:
+            last_error = f"JSON 파싱 실패: {exc}"
+            continue
+        except Exception as exc:  # boto3 클라이언트 오류 등
+            last_error = f"Bedrock 호출 실패: {exc}"
+            break
+
+    return {
+        "success": False,
+        "data": None,
+        "error": last_error,
+        "mock": False,
+        "raw_response": last_raw_response,
+    }
+
+
+def _mock_value_for_template_field(field: Dict[str, Any], index: int = 0) -> Any:
+    data_type = field.get("data_type", "string")
+    field_key = field.get("field_key", "field")
+
+    if data_type == "number":
+        return round(random.uniform(1, 1000), 2)
+
+    if data_type == "date":
+        return "2026-01-15"
+
+    if data_type == "array":
+        nested_fields = field.get("fields", [])
+        item_count = random.randint(1, 3)
+        return [_mock_data_for_template_fields(nested_fields, index=i) for i in range(item_count)]
+
+    return f"MOCK-{field_key.upper()}-{index + 1}"
+
+
+def _mock_data_for_template_fields(fields: list, index: int = 0) -> Dict[str, Any]:
+    return {
+        field.get("field_key", f"field_{i}"): _mock_value_for_template_field(field, index=index)
+        for i, field in enumerate(fields)
+    }
+
+
+def extract_values_with_template_mock(pdf_path: str, template_data: Dict[str, Any]) -> Dict[str, Any]:
+    """실제 AWS 호출 없이, templates/*.json 필드 구조에 맞는 더미 값을 생성해 반환한다.
+
+    extract_values_with_template()과 동일한 입출력 형태를 가지므로, 호출부에서는
+    두 함수를 구분 없이 바꿔 쓸 수 있다. PDF 파일 존재 여부는 확인하지만 내용은 읽지 않는다.
+    """
+
+    if not os.path.isfile(pdf_path):
+        return {
+            "success": False,
+            "data": None,
+            "error": f"파일을 찾을 수 없습니다: {pdf_path}",
+            "mock": True,
+            "raw_response": None,
+        }
+
+    time.sleep(random.uniform(0.05, 0.2))
+
+    fields = template_data.get("fields", [])
+    data = _mock_data_for_template_fields(fields)
+    return {
+        "success": True,
+        "data": data,
+        "error": None,
+        "mock": True,
+        "raw_response": None,
+    }
+
+
+def extract_values_from_template(
+    pdf_path: str, template_data: Dict[str, Any], doc_name: Optional[str] = None
+) -> Dict[str, Any]:
+    """USE_MOCK 환경변수 값에 따라 extract_values_with_template 또는
+    extract_values_with_template_mock 을 호출하는 진입점.
+
+    templates/*.json 파일을 로드하는 책임은 호출부(예: 스크립트)에 있으며,
+    이 함수는 이미 로드된 template_data(dict)를 받는다.
+    """
+
+    if is_mock_mode():
+        return extract_values_with_template_mock(pdf_path, template_data)
+    return extract_values_with_template(pdf_path, template_data, doc_name=doc_name)

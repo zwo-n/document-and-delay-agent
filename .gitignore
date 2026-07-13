@@ -15,6 +15,7 @@ venv/
 # Bedrock document extractor
 .env
 output/
+extracted/
 
 # Node
 frontend/node_modules/
