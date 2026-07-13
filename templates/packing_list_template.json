@@ -1,0 +1,126 @@
+{
+  "document_type": "포장명세서 (Packing List)",
+  "fields": [
+    {
+      "field_name": "Seller",
+      "field_key": "seller",
+      "data_type": "string",
+      "description": "판매자/수출자 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Consignee",
+      "field_key": "consignee",
+      "data_type": "string",
+      "description": "수하인/수입자 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Departure date",
+      "field_key": "departure_date",
+      "data_type": "date",
+      "description": "출발일자",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Vessel/flight",
+      "field_key": "vessel_flight",
+      "data_type": "string",
+      "description": "선박명/항공편명",
+      "is_repeated": false
+    },
+    {
+      "field_name": "From",
+      "field_key": "departure_place",
+      "data_type": "string",
+      "description": "출발지",
+      "is_repeated": false
+    },
+    {
+      "field_name": "To",
+      "field_key": "destination",
+      "data_type": "string",
+      "description": "도착지",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Invoice No. and date",
+      "field_key": "invoice_info",
+      "data_type": "string",
+      "description": "송장번호 및 날짜",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Buyer(if other than consignee)",
+      "field_key": "buyer",
+      "data_type": "string",
+      "description": "구매자 정보(수하인과 다른 경우)",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Other references",
+      "field_key": "other_references",
+      "data_type": "string",
+      "description": "기타 참조사항",
+      "is_repeated": false
+    },
+    {
+      "field_name": "포장 명세",
+      "field_key": "packing_details",
+      "data_type": "array",
+      "description": "포장 상세 내역",
+      "is_repeated": true,
+      "fields": [
+        {
+          "field_name": "Shipping Marks",
+          "field_key": "shipping_marks",
+          "data_type": "string",
+          "description": "선적 마크",
+          "is_repeated": false
+        },
+        {
+          "field_name": "No.&kind of packages",
+          "field_key": "package_info",
+          "data_type": "string",
+          "description": "포장 수량 및 종류",
+          "is_repeated": false
+        },
+        {
+          "field_name": "Goods description",
+          "field_key": "goods_description",
+          "data_type": "string",
+          "description": "물품 설명",
+          "is_repeated": false
+        },
+        {
+          "field_name": "Quantity or net weight",
+          "field_key": "quantity_or_net_weight",
+          "data_type": "string",
+          "description": "수량 또는 순중량",
+          "is_repeated": false
+        },
+        {
+          "field_name": "Gross Weight",
+          "field_key": "gross_weight",
+          "data_type": "number",
+          "description": "총중량",
+          "is_repeated": false
+        },
+        {
+          "field_name": "Measurement",
+          "field_key": "measurement",
+          "data_type": "string",
+          "description": "용적",
+          "is_repeated": false
+        }
+      ]
+    },
+    {
+      "field_name": "Signed by",
+      "field_key": "signature",
+      "data_type": "string",
+      "description": "서명",
+      "is_repeated": false
+    }
+  ]
+}
