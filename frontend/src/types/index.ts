@@ -1,5 +1,5 @@
 export interface ExportCase {
-  id: number;
+  id: string;
   title: string;
   export_country: string;
   import_country: string;
@@ -20,6 +20,16 @@ export interface ExportCase {
   status: ExportCaseStatus;
   created_at: string | null;
   updated_at: string | null;
+  summary: string | null;
+  final_decision: string | null;
+  report_path: string | null;
+  submitted_at: string | null;
+  cleared_at: string | null;
+  actual_duration_days: number | null;
+  has_correction_request: boolean | null;
+  correction_reason: string | null;
+  rejected: boolean | null;
+  memo: string | null;
 }
 
 export type ExportCaseStatus =
@@ -29,37 +39,36 @@ export type ExportCaseStatus =
   | 'needs_correction'
   | 'customs_cleared';
 
-export interface RequiredDocument {
-  id: number;
+/** DynamoDB Documents 테이블 한 row. 추천/생성/업로드/검토 결과가 document_type 하나에 통합되어 있다. */
+export interface ProjectDocument {
+  id: string; // = document_type (테이블 SK)
   document_type: string;
-  required: boolean;
-  reason: string;
-  regulation_reference: string;
-  source: 'ai' | 'manual';
+  status: 'UPLOADED' | 'OCR_DONE' | 'VALIDATED' | 'GENERATED' | null;
+  required: boolean | null;
+  source: 'AI' | 'MANUAL' | null;
+  s3_key: string | null;
+  generated_s3_key: string | null;
+  content: string | null; // generated_s3_key에서 읽어온 실제 내용 (백엔드가 조회해서 채워줌)
+  ocr_text: string | null;
+  reason: string | null;
+  regulation_reference: string | null;
+  version: number | null;
+  file_name: string | null;
+  file_type: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  uploaded_at: string | null;
 }
 
-export interface GeneratedDocument {
-  id: number;
-  document_type: string;
-  content: string;
-  version: number;
-  created_at: string;
-}
-
-export interface UploadedDocument {
-  id: number;
-  file_name: string;
-  file_type: string;
-  document_type: string | null;
-  ocr_text: string;
-  uploaded_at: string;
-}
+// 기존 화면 코드와의 호환을 위한 별칭
+export type RequiredDocument = ProjectDocument;
+export type GeneratedDocument = ProjectDocument;
+export type UploadedDocument = ProjectDocument;
 
 export interface ValidationIssue {
-  id: number;
-  export_case_id: number;
-  document_id: number | null;
-  severity: 'high' | 'medium' | 'low';
+  document_type: string;
+  _index: number;
+  severity: 'HIGH' | 'MEDIUM' | 'LOW';
   issue_type: string;
   message: string;
   evidence: string | null;
@@ -79,18 +88,12 @@ export interface RiskPrediction {
   medium_severity_count: number;
 }
 
-export interface ReviewReport {
-  id: number;
-  summary: string;
-  risk_score: number;
-  risk_level: string;
-  final_decision: string;
-  report_content: string;
-  created_at: string;
+/** ReviewReport 생성/조회 응답은 이제 Project 전체 dict + report_content로 온다. */
+export interface ReviewReport extends ExportCase {
+  report_content: string | null;
 }
 
 export interface CustomsHistory {
-  id: number;
   submitted_at: string | null;
   cleared_at: string | null;
   actual_duration_days: number | null;

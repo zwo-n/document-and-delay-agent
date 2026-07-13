@@ -1,60 +1,45 @@
 package com.customs.ai.controller;
 
 import com.customs.ai.dto.*;
-import com.customs.ai.entity.*;
+import com.customs.ai.model.Prediction;
+import com.customs.ai.model.Project;
+import com.customs.ai.model.ProjectDocument;
 import com.customs.ai.provider.OCRProvider;
-import com.customs.ai.repository.UploadedDocumentRepository;
 import com.customs.ai.service.*;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.*;
 
 @RestController
 @RequestMapping("/api/export-cases")
 public class ExportCaseController {
 
-    private final ExportCaseService exportCaseService;
-    private final DocumentGenerationService documentGenerationService;
-    private final RegulationSearchService regulationSearchService;
-    private final ValidationService validationService;
+    private final ProjectService projectService;
+    private final DocumentService documentService;
     private final RiskPredictionService riskPredictionService;
     private final ReportService reportService;
     private final HistoryService historyService;
     private final NotificationService notificationService;
     private final OCRProvider ocrProvider;
-    private final UploadedDocumentRepository uploadedDocumentRepository;
 
-    @Value("${app.upload-dir:uploads}")
-    private String uploadDir;
-
-    public ExportCaseController(ExportCaseService exportCaseService,
-                                 DocumentGenerationService documentGenerationService,
-                                 RegulationSearchService regulationSearchService,
-                                 ValidationService validationService,
+    public ExportCaseController(ProjectService projectService,
+                                 DocumentService documentService,
                                  RiskPredictionService riskPredictionService,
                                  ReportService reportService,
                                  HistoryService historyService,
                                  NotificationService notificationService,
-                                 OCRProvider ocrProvider,
-                                 UploadedDocumentRepository uploadedDocumentRepository) {
-        this.exportCaseService = exportCaseService;
-        this.documentGenerationService = documentGenerationService;
-        this.regulationSearchService = regulationSearchService;
-        this.validationService = validationService;
+                                 OCRProvider ocrProvider) {
+        this.projectService = projectService;
+        this.documentService = documentService;
         this.riskPredictionService = riskPredictionService;
         this.reportService = reportService;
         this.historyService = historyService;
         this.notificationService = notificationService;
         this.ocrProvider = ocrProvider;
-        this.uploadedDocumentRepository = uploadedDocumentRepository;
     }
 
     // === CRUD Endpoints ===
@@ -79,24 +64,24 @@ public class ExportCaseController {
         if (request.getExporterInfo() != null) data.put("exporter_info", request.getExporterInfo());
         if (request.getImporterInfo() != null) data.put("importer_info", request.getImporterInfo());
         if (request.getNotes() != null) data.put("notes", request.getNotes());
-        ExportCase c = exportCaseService.create(data);
-        return caseToDict(c);
+        Project p = projectService.create(data);
+        return projectToDict(p);
     }
 
     @GetMapping("")
     public List<Map<String, Object>> listExportCases() {
-        return exportCaseService.getAll().stream().map(this::caseToDict).toList();
+        return projectService.getAll().stream().map(this::projectToDict).toList();
     }
 
     @GetMapping("/{caseId}")
-    public Map<String, Object> getExportCase(@PathVariable Long caseId) {
-        return exportCaseService.getById(caseId)
-                .map(this::caseToDict)
+    public Map<String, Object> getExportCase(@PathVariable String caseId) {
+        return projectService.getById(caseId)
+                .map(this::projectToDict)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "수출 건을 찾을 수 없습니다."));
     }
 
     @PutMapping("/{caseId}")
-    public Map<String, Object> updateExportCase(@PathVariable Long caseId, @RequestBody ExportCaseUpdateRequest request) {
+    public Map<String, Object> updateExportCase(@PathVariable String caseId, @RequestBody ExportCaseUpdateRequest request) {
         Map<String, Object> data = new LinkedHashMap<>();
         if (request.getTitle() != null) data.put("title", request.getTitle());
         if (request.getExportCountry() != null) data.put("export_country", request.getExportCountry());
@@ -116,177 +101,191 @@ public class ExportCaseController {
         if (request.getImporterInfo() != null) data.put("importer_info", request.getImporterInfo());
         if (request.getNotes() != null) data.put("notes", request.getNotes());
         if (request.getStatus() != null) data.put("status", request.getStatus());
-        return exportCaseService.update(caseId, data)
-                .map(this::caseToDict)
+        return projectService.update(caseId, data)
+                .map(this::projectToDict)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "수출 건을 찾을 수 없습니다."));
     }
 
     // === Document Recommendation ===
 
     @PostMapping("/{caseId}/recommend-documents")
-    public List<Map<String, Object>> recommendDocuments(@PathVariable Long caseId) {
-        ExportCase c = getCaseOrThrow(caseId);
-        List<RequiredDocument> docs = regulationSearchService.recommendDocuments(c);
-        return docs.stream().map(this::requiredDocToMap).toList();
+    public List<Map<String, Object>> recommendDocuments(@PathVariable String caseId) {
+        Project p = getProjectOrThrow(caseId);
+        List<ProjectDocument> docs = documentService.recommendDocuments(p);
+        return docs.stream().map(this::documentToMap).toList();
     }
 
     @GetMapping("/{caseId}/required-documents")
-    public List<Map<String, Object>> getRequiredDocuments(@PathVariable Long caseId) {
-        return regulationSearchService.getRequiredDocuments(caseId).stream()
-                .map(this::requiredDocToMap).toList();
+    public List<Map<String, Object>> getRequiredDocuments(@PathVariable String caseId) {
+        return documentService.getDocuments(caseId).stream()
+                .filter(d -> !ProjectDocument.GENERAL_DOCUMENT_TYPE.equals(d.getDocumentType()))
+                .map(this::documentToMap).toList();
     }
 
     @PostMapping("/{caseId}/required-documents")
-    public Map<String, Object> addRequiredDocument(@PathVariable Long caseId,
+    public Map<String, Object> addRequiredDocument(@PathVariable String caseId,
                                                     @RequestBody RequiredDocumentCreateRequest request) {
-        getCaseOrThrow(caseId);
-        RequiredDocument doc = regulationSearchService.addManualDocument(
+        getProjectOrThrow(caseId);
+        ProjectDocument doc = documentService.addManualDocument(
                 caseId, request.getDocumentType(), request.getRequired(), request.getReason());
-        return requiredDocToMap(doc);
+        return documentToMap(doc);
     }
 
-    @DeleteMapping("/{caseId}/required-documents/{docId}")
-    public Map<String, Object> deleteRequiredDocument(@PathVariable Long caseId, @PathVariable Long docId) {
-        boolean deleted = regulationSearchService.deleteRequiredDocument(caseId, docId);
+    @DeleteMapping("/{caseId}/required-documents/{documentType}")
+    public Map<String, Object> deleteRequiredDocument(@PathVariable String caseId, @PathVariable String documentType) {
+        boolean deleted = documentService.deleteDocument(caseId, documentType);
         if (!deleted) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "서류 항목을 찾을 수 없습니다.");
         }
-        return Map.of("deleted", true, "id", docId);
+        return Map.of("deleted", true, "document_type", documentType);
     }
 
     // === Document Generation ===
 
     @PostMapping("/{caseId}/generate-documents")
-    public List<Map<String, Object>> generateDocuments(@PathVariable Long caseId) {
-        ExportCase c = getCaseOrThrow(caseId);
-        List<GeneratedDocument> docs = documentGenerationService.generateDocuments(c);
-        return docs.stream().map(this::generatedDocToMap).toList();
+    public List<Map<String, Object>> generateDocuments(@PathVariable String caseId) {
+        Project p = getProjectOrThrow(caseId);
+        List<ProjectDocument> docs = documentService.generateDocuments(p);
+        return docs.stream().map(this::documentToMap).toList();
     }
 
     /** 필요 서류 목록의 특정 한 항목만 생성 (행별 "서류 생성" 버튼) */
     @PostMapping("/{caseId}/generate-documents/{documentType}")
-    public Map<String, Object> generateSingleDocument(@PathVariable Long caseId, @PathVariable String documentType) {
-        ExportCase c = getCaseOrThrow(caseId);
-        GeneratedDocument doc = documentGenerationService.generateSingleDocument(c, documentType);
-        return generatedDocToMap(doc);
+    public Map<String, Object> generateSingleDocument(@PathVariable String caseId, @PathVariable String documentType) {
+        Project p = getProjectOrThrow(caseId);
+        ProjectDocument doc = documentService.generateSingleDocument(p, documentType);
+        return documentToMap(doc);
     }
 
     @GetMapping("/{caseId}/documents")
-    public List<Map<String, Object>> getDocuments(@PathVariable Long caseId) {
-        return documentGenerationService.getDocuments(caseId).stream()
-                .map(this::generatedDocToMap).toList();
+    public List<Map<String, Object>> getDocuments(@PathVariable String caseId) {
+        return documentService.getDocuments(caseId).stream()
+                .filter(d -> d.getGeneratedS3Key() != null)
+                .map(this::documentToMap).toList();
     }
 
-    @PutMapping("/{caseId}/documents/{docId}")
-    public Map<String, Object> updateDocument(@PathVariable Long caseId, @PathVariable Long docId,
+    @PutMapping("/{caseId}/documents/{documentType}")
+    public Map<String, Object> updateDocument(@PathVariable String caseId, @PathVariable String documentType,
                                                @RequestBody DocumentUpdateRequest body) {
-        return documentGenerationService.updateDocument(docId, body.getContent())
-                .map(doc -> {
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("id", doc.getId());
-                    m.put("document_type", doc.getDocumentType());
-                    m.put("content", doc.getContent());
-                    m.put("version", doc.getVersion());
-                    return m;
-                })
+        return documentService.updateGeneratedContent(caseId, documentType, body.getContent())
+                .map(this::documentToMap)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "문서를 찾을 수 없습니다."));
     }
 
     // === File Upload + OCR ===
 
     @PostMapping("/{caseId}/upload-document")
-    public Map<String, Object> uploadDocument(@PathVariable Long caseId,
+    public Map<String, Object> uploadDocument(@PathVariable String caseId,
                                               @RequestParam("file") MultipartFile file,
                                               @RequestParam(value = "document_type", required = false) String documentType) throws IOException {
-        getCaseOrThrow(caseId);
+        getProjectOrThrow(caseId);
 
-        Path uploadPath = Paths.get(uploadDir).toAbsolutePath();
-        Files.createDirectories(uploadPath);
+        byte[] content = file.getBytes();
+        String contentType = file.getContentType() != null ? file.getContentType() : "";
+        String fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "unknown";
 
-        String ext = "";
-        String origName = file.getOriginalFilename();
-        if (origName != null && origName.contains(".")) {
-            ext = origName.substring(origName.lastIndexOf("."));
-        }
-        String storedName = UUID.randomUUID().toString().replace("-", "") + ext;
-        Path filePath = uploadPath.resolve(storedName);
-        file.transferTo(filePath.toFile());
+        // OCR은 S3 업로드 전 임시 식별자로 텍스트 추출 (Mock/Textract 모두 파일 경로 문자열만 참조)
+        String ocrText = ocrProvider.extractText(fileName, contentType);
 
-        String ocrText = ocrProvider.extractText(filePath.toString(), file.getContentType() != null ? file.getContentType() : "");
-
-        UploadedDocument doc = UploadedDocument.builder()
-                .exportCaseId(caseId)
-                .fileName(origName != null ? origName : "unknown")
-                .fileType(file.getContentType())
-                .filePath(filePath.toString())
-                .documentType(documentType)
-                .ocrText(ocrText)
-                .build();
-        doc = uploadedDocumentRepository.save(doc);
-
-        return uploadedDocToMap(doc);
+        ProjectDocument doc = documentService.uploadOriginal(caseId, documentType, fileName, contentType, content, ocrText);
+        return documentToMap(doc);
     }
 
     @GetMapping("/{caseId}/uploaded-documents")
-    public List<Map<String, Object>> getUploadedDocuments(@PathVariable Long caseId) {
-        return uploadedDocumentRepository.findByExportCaseId(caseId).stream()
-                .map(this::uploadedDocToMap).toList();
+    public List<Map<String, Object>> getUploadedDocuments(@PathVariable String caseId) {
+        return documentService.getDocuments(caseId).stream()
+                .filter(d -> d.getS3Key() != null)
+                .map(this::documentToMap).toList();
     }
 
     // === Validation ===
 
     @PostMapping("/{caseId}/validate")
-    public List<Map<String, Object>> validateCase(@PathVariable Long caseId) {
-        ExportCase c = getCaseOrThrow(caseId);
-        c.setStatus("review_pending");
-        exportCaseService.update(caseId, Map.of("status", "review_pending"));
-        List<ValidationIssue> issues = validationService.validate(c);
-        return issues.stream().map(this::issueToMap).toList();
+    public List<Map<String, Object>> validateCase(@PathVariable String caseId) {
+        Project p = getProjectOrThrow(caseId);
+        projectService.update(caseId, Map.of("status", "review_pending"));
+        List<Map<String, Object>> issues = documentService.validate(p);
+        return issues;
     }
 
     @GetMapping("/{caseId}/issues")
-    public List<Map<String, Object>> getIssues(@PathVariable Long caseId) {
-        return validationService.getIssues(caseId).stream().map(this::issueToMap).toList();
+    public List<Map<String, Object>> getIssues(@PathVariable String caseId) {
+        return documentService.getIssues(caseId);
     }
 
-    @PostMapping("/{caseId}/issues/{issueId}/fix")
-    public Map<String, Object> fixIssue(@PathVariable Long caseId, @PathVariable Long issueId) {
-        return validationService.applyFix(issueId)
-                .map(this::issueToMap)
+    /** issueRef 형식: "{documentType}#{index}" (검토 결과 배열 내 위치) */
+    @PostMapping("/{caseId}/issues/{issueRef}/fix")
+    public Map<String, Object> fixIssue(@PathVariable String caseId, @PathVariable String issueRef) {
+        String[] parts = issueRef.split("#");
+        if (parts.length != 2) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "잘못된 이슈 참조입니다.");
+        }
+        String documentType = parts[0];
+        int index;
+        try {
+            index = Integer.parseInt(parts[1]);
+        } catch (NumberFormatException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "잘못된 이슈 참조입니다.");
+        }
+        return documentService.applyFix(caseId, documentType, index)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "이슈를 찾을 수 없습니다."));
     }
 
     // === Risk Prediction ===
 
     @PostMapping("/{caseId}/predict-risk")
-    public Map<String, Object> predictRisk(@PathVariable Long caseId) {
-        ExportCase c = getCaseOrThrow(caseId);
-        return riskPredictionService.predict(c);
+    public Map<String, Object> predictRisk(@PathVariable String caseId) {
+        Project p = getProjectOrThrow(caseId);
+        return riskPredictionService.predict(p);
+    }
+
+    @GetMapping("/{caseId}/prediction")
+    public Map<String, Object> getPrediction(@PathVariable String caseId) {
+        return riskPredictionService.getPrediction(caseId)
+                .map(this::predictionToMap)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "예측 결과가 없습니다."));
     }
 
     // === Report ===
 
     @PostMapping("/{caseId}/generate-report")
-    public Map<String, Object> generateReport(@PathVariable Long caseId) {
-        ExportCase c = getCaseOrThrow(caseId);
-        ReviewReport report = reportService.generateReport(c);
-        notificationService.notifyReviewCompleted(caseId, c.getTitle(), report.getRiskLevel());
-        return reportToMap(report);
+    public Map<String, Object> generateReport(@PathVariable String caseId) {
+        Project p = getProjectOrThrow(caseId);
+        Project updated = reportService.generateReport(p);
+        String riskLevel = riskPredictionService.getPrediction(caseId)
+                .map(this::riskLevelLabel)
+                .orElse(null);
+        notificationService.notifyReviewCompleted(caseId, updated.getTitle(), riskLevel);
+        Map<String, Object> result = projectToDict(updated);
+        result.put("report_content", reportService.getReportContent(updated));
+        return result;
+    }
+
+    /** Predictions.risk(0~1 비율)를 low/medium/high 등급 문자열로 환산한다 (알림 메시지용). */
+    private String riskLevelLabel(Prediction pr) {
+        double risk = pr.getRisk() != null ? pr.getRisk() : 0;
+        if (risk >= 0.5) return "high";
+        if (risk >= 0.25) return "medium";
+        return "low";
     }
 
     @GetMapping("/{caseId}/report")
-    public Map<String, Object> getReport(@PathVariable Long caseId) {
-        return reportService.getReport(caseId)
-                .map(this::reportToMap)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "보고서가 없습니다."));
+    public Map<String, Object> getReport(@PathVariable String caseId) {
+        Project p = getProjectOrThrow(caseId);
+        if (p.getReportPath() == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "보고서가 없습니다.");
+        }
+        Map<String, Object> result = projectToDict(p);
+        result.put("report_content", reportService.getReportContent(p));
+        return result;
     }
 
-    // === Customs History ===
+    // === Customs History (Projects 테이블에 직접 저장) ===
 
     @PostMapping("/{caseId}/customs-history")
-    public Map<String, Object> createCustomsHistory(@PathVariable Long caseId,
+    public Map<String, Object> createCustomsHistory(@PathVariable String caseId,
                                                      @RequestBody CustomsHistoryCreateRequest request) {
-        getCaseOrThrow(caseId);
+        getProjectOrThrow(caseId);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("submitted_at", request.getSubmittedAt());
         data.put("cleared_at", request.getClearedAt());
@@ -294,33 +293,15 @@ public class ExportCaseController {
         data.put("has_correction_request", request.isHasCorrectionRequest());
         data.put("correction_reason", request.getCorrectionReason());
         data.put("rejected", request.isRejected());
-        data.put("final_document_path", request.getFinalDocumentPath());
         data.put("memo", request.getMemo());
-        CustomsHistory history = historyService.create(caseId, data);
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("id", history.getId());
-        result.put("export_case_id", history.getExportCaseId());
-        result.put("actual_duration_days", history.getActualDurationDays());
-        result.put("has_correction_request", history.getHasCorrectionRequest());
-        result.put("correction_reason", history.getCorrectionReason());
-        result.put("memo", history.getMemo());
-        return result;
+        return historyService.recordOutcome(caseId, data)
+                .map(this::projectToDict)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "수출 건을 찾을 수 없습니다."));
     }
 
     @GetMapping("/{caseId}/customs-history")
-    public Object getCustomsHistory(@PathVariable Long caseId) {
-        return historyService.getByCase(caseId).map(h -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", h.getId());
-            m.put("submitted_at", h.getSubmittedAt() != null ? h.getSubmittedAt().toString() : null);
-            m.put("cleared_at", h.getClearedAt() != null ? h.getClearedAt().toString() : null);
-            m.put("actual_duration_days", h.getActualDurationDays());
-            m.put("has_correction_request", h.getHasCorrectionRequest());
-            m.put("correction_reason", h.getCorrectionReason());
-            m.put("rejected", h.getRejected());
-            m.put("memo", h.getMemo());
-            return (Object) m;
-        }).orElse(null);
+    public Object getCustomsHistory(@PathVariable String caseId) {
+        return historyService.getOutcome(caseId).map(this::projectToDict).orElse(null);
     }
 
     // === Template Search ===
@@ -330,99 +311,83 @@ public class ExportCaseController {
             @RequestParam(value = "import_country", required = false) String importCountry,
             @RequestParam(value = "hs_code", required = false) String hsCode,
             @RequestParam(value = "item_name", required = false) String itemName) {
-        return exportCaseService.searchTemplates(importCountry, hsCode, itemName)
-                .stream().map(this::caseToDict).toList();
+        return projectService.searchTemplates(importCountry, hsCode, itemName)
+                .stream().map(this::projectToDict).toList();
     }
 
     // === Helper Methods ===
 
-    private ExportCase getCaseOrThrow(Long caseId) {
-        return exportCaseService.getById(caseId)
+    private Project getProjectOrThrow(String caseId) {
+        return projectService.getById(caseId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "수출 건을 찾을 수 없습니다."));
     }
 
-    private Map<String, Object> caseToDict(ExportCase c) {
+    private Map<String, Object> projectToDict(Project p) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", c.getId());
-        m.put("title", c.getTitle());
-        m.put("export_country", c.getExportCountry());
-        m.put("import_country", c.getImportCountry());
-        m.put("item_name", c.getItemName());
-        m.put("hs_code", c.getHsCode());
-        m.put("product_description", c.getProductDescription());
-        m.put("quantity", c.getQuantity());
-        m.put("unit", c.getUnit());
-        m.put("total_price", c.getTotalPrice());
-        m.put("currency", c.getCurrency());
-        m.put("origin_country", c.getOriginCountry());
-        m.put("transport_mode", c.getTransportMode());
-        m.put("departure_port", c.getDeparturePort());
-        m.put("arrival_port", c.getArrivalPort());
-        m.put("exporter_info", c.getExporterInfo());
-        m.put("importer_info", c.getImporterInfo());
-        m.put("notes", c.getNotes());
-        m.put("status", c.getStatus());
-        m.put("created_at", c.getCreatedAt() != null ? c.getCreatedAt().toString() : null);
-        m.put("updated_at", c.getUpdatedAt() != null ? c.getUpdatedAt().toString() : null);
+        m.put("id", p.getProjectId());
+        m.put("title", p.getTitle());
+        m.put("export_country", p.getExportCountry());
+        m.put("import_country", p.getCountry());
+        m.put("item_name", p.getItem());
+        m.put("hs_code", p.getHsCode());
+        m.put("product_description", p.getProductDescription());
+        m.put("quantity", p.getQuantity());
+        m.put("unit", p.getUnit());
+        m.put("total_price", p.getTotalPrice());
+        m.put("currency", p.getCurrency());
+        m.put("origin_country", p.getOriginCountry());
+        m.put("transport_mode", p.getTransportMode());
+        m.put("departure_port", p.getDeparturePort());
+        m.put("arrival_port", p.getArrivalPort());
+        m.put("exporter_info", p.getExporterInfo());
+        m.put("importer_info", p.getImporterInfo());
+        m.put("notes", p.getNotes());
+        m.put("status", p.getStatus());
+        m.put("created_at", p.getCreatedAt());
+        m.put("updated_at", p.getUpdatedAt());
+        m.put("summary", p.getSummary());
+        m.put("final_decision", p.getFinalDecision());
+        m.put("report_path", p.getReportPath());
+        m.put("submitted_at", p.getSubmittedAt());
+        m.put("cleared_at", p.getClearedAt());
+        m.put("actual_duration_days", p.getActualDurationDays());
+        m.put("has_correction_request", p.getHasCorrectionRequest());
+        m.put("correction_reason", p.getCorrectionReason());
+        m.put("rejected", p.getRejected());
+        m.put("memo", p.getMemo());
         return m;
     }
 
-    private Map<String, Object> issueToMap(ValidationIssue i) {
+    private Map<String, Object> documentToMap(ProjectDocument d) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", i.getId());
-        m.put("export_case_id", i.getExportCaseId());
-        m.put("document_id", i.getDocumentId());
-        m.put("severity", i.getSeverity());
-        m.put("issue_type", i.getIssueType());
-        m.put("message", i.getMessage());
-        m.put("evidence", i.getEvidence());
-        m.put("suggestion", i.getSuggestion());
-        m.put("auto_fixable", i.getAutoFixable());
-        m.put("resolved", i.getResolved());
-        return m;
-    }
-
-    private Map<String, Object> requiredDocToMap(RequiredDocument d) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", d.getId());
+        m.put("id", d.getDocumentType());
         m.put("document_type", d.getDocumentType());
+        m.put("status", d.getStatus());
         m.put("required", d.getRequired());
+        m.put("source", d.getSource());
+        m.put("s3_key", d.getS3Key());
+        m.put("generated_s3_key", d.getGeneratedS3Key());
+        m.put("content", d.getGeneratedS3Key() != null ? documentService.getGeneratedContent(d) : null);
+        m.put("ocr_text", d.getOcrResult());
         m.put("reason", d.getReason());
         m.put("regulation_reference", d.getRegulationReference());
-        m.put("source", d.getSource());
-        return m;
-    }
-
-    private Map<String, Object> uploadedDocToMap(UploadedDocument d) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", d.getId());
+        m.put("version", d.getVersion());
         m.put("file_name", d.getFileName());
         m.put("file_type", d.getFileType());
-        m.put("document_type", d.getDocumentType());
-        m.put("ocr_text", d.getOcrText());
-        m.put("uploaded_at", d.getUploadedAt().toString());
+        m.put("created_at", d.getCreatedAt());
+        m.put("updated_at", d.getUpdatedAt());
+        m.put("uploaded_at", d.getCreatedAt());
         return m;
     }
 
-    private Map<String, Object> generatedDocToMap(GeneratedDocument d) {
+    private Map<String, Object> predictionToMap(Prediction pr) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", d.getId());
-        m.put("document_type", d.getDocumentType());
-        m.put("content", d.getContent());
-        m.put("version", d.getVersion());
-        m.put("created_at", d.getCreatedAt().toString());
-        return m;
-    }
-
-    private Map<String, Object> reportToMap(ReviewReport r) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", r.getId());
-        m.put("summary", r.getSummary());
-        m.put("risk_score", r.getRiskScore());
-        m.put("risk_level", r.getRiskLevel());
-        m.put("final_decision", r.getFinalDecision());
-        m.put("report_content", r.getReportContent());
-        m.put("created_at", r.getCreatedAt().toString());
+        m.put("project_id", pr.getProjectId());
+        m.put("risk", pr.getRisk());
+        m.put("expected_days", pr.getExpectedDays());
+        m.put("reason", pr.getReason());
+        m.put("model_version", pr.getModelVersion());
+        m.put("created_at", pr.getCreatedAt());
         return m;
     }
 }

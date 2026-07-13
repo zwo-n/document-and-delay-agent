@@ -101,15 +101,17 @@ ai_provider = BedrockAIProvider(model_id="anthropic.claude-3-sonnet")
 | 기능 | AWS 서비스 |
 |------|-----------|
 | 사용자 인증 | Amazon Cognito |
-| 문서 저장 | Amazon S3 |
-| OCR | Amazon Textract |
+| 원본서류 저장 | Amazon DynamoDB (400KB 아이템 제한 주의, 대용량 시 별도 저장소 검토) |
+| OCR | Amazon Textract (Agent가 아닌 일반 Process로 호출) |
 | 규정 검색 (RAG) | Bedrock Knowledge Base + OpenSearch Serverless |
-| 문서 작성/검토 AI | Amazon Bedrock Foundation Models |
+| 문서 작성/검토/보고서 AI | Amazon Bedrock Foundation Models (Compliance Agent로 통합) |
 | 안전한 응답 제어 | Amazon Bedrock Guardrails |
 | 이력 저장 | Amazon DynamoDB |
-| 지연 예측 고도화 | Amazon SageMaker |
+| 지연 예측 고도화 | Amazon SageMaker (현재는 규칙 기반 Process) |
 | 완료 알림 | Amazon SNS |
 | 로그/모니터링 | Amazon CloudWatch |
+
+> 상세 아키텍처(에이전트 통합, 배치 흐름 등)는 [docs/architecture.md](docs/architecture.md) 참고.
 
 ## 데모 시나리오 (한국 → 일본 화장품 수출)
 
@@ -127,9 +129,9 @@ ai_provider = BedrockAIProvider(model_id="anthropic.claude-3-sonnet")
 ## 기술 스택
 
 - **Frontend**: React 18 + TypeScript + React Router
-- **Backend**: Python FastAPI + SQLAlchemy
-- **Database**: SQLite (개발), DynamoDB (운영 전환 가능)
-- **파일 저장**: 로컬 uploads/ (S3 전환 가능)
+- **Backend**: Spring Boot (Java) + JPA
+- **Database**: H2 (개발), DynamoDB (운영 전환 가능)
+- **원본서류 저장**: 로컬 uploads/ (개발), DynamoDB (운영 전환 대상, S3 아님)
 
 ## 샘플 규정 데이터
 
