@@ -136,6 +136,29 @@ def _get_bedrock_client():
     return boto3.client("bedrock-runtime", region_name=get_region())
 
 
+def _build_safe_doc_name(doc_type: str) -> str:
+    """Bedrock document.name 제약(영숫자/공백/하이픈/괄호/대괄호, 연속 공백 불가)에
+    맞는 안전한 문서 이름을 doc_type(schemas.py 의 영문 key)으로부터 생성한다.
+
+    예: "commercial_invoice" -> "commercial-invoice"
+        "domestic_manufacture_confirmation" -> "domestic-manufacture-confirmation"
+
+    기존에는 원본 PDF 파일명(한글 포함)을 정규식으로 치환해서 사용했으나,
+    "국내제조(포괄)확인서.pdf" 처럼 한글 사이에 괄호가 낀 파일명의 경우
+    한글만 공백으로 치환되고 괄호는 남아 "(  )" 같은 연속 공백이 발생해
+    Bedrock의 ValidationException을 유발했다.
+    doc_type은 schemas.py에서 이미 영문 snake_case 로 정의되어 있으므로
+    이를 그대로 안전한 이름의 소스로 사용하면 이런 문제 자체가 발생하지 않는다.
+    """
+
+    # snake_case -> kebab-case (허용 문자만 사용)
+    safe = doc_type.replace("_", "-").strip()
+    # 혹시 모를 비허용 문자가 섞여 있으면 마저 제거하고, 연속 공백/하이픈도 정리
+    safe = re.sub(r"[^0-9A-Za-z \-\(\)\[\]]", "", safe)
+    safe = re.sub(r"\s{2,}", " ", safe).strip()
+    return safe or "Document"
+
+
 def _converse(client, model_id: str, pdf_bytes: bytes, doc_name: str, prompt: str) -> str:
     """Converse API를 1회 호출하고 모델의 텍스트 응답을 반환한다."""
 
@@ -199,7 +222,10 @@ def call_bedrock(pdf_path: str, doc_type: str) -> Dict[str, Any]:
     with open(pdf_path, "rb") as f:
         pdf_bytes = f.read()
 
-    doc_name = re.sub(r"[^0-9A-Za-z \-\(\)\[\]]", " ", os.path.splitext(os.path.basename(pdf_path))[0]).strip() or "Document"
+    # doc_type(schemas.py 의 영문 key)을 기반으로 안전한 문서 이름 생성.
+    # 원본 파일명(한글/특수문자 포함 가능)에 의존하지 않으므로
+    # "국내제조(포괄)확인서.pdf" 같은 파일명에서도 항상 안전한 값이 나온다.
+    doc_name = _build_safe_doc_name(doc_type)
     prompt = build_prompt(doc_type)
     model_id = get_model_id()
 
@@ -335,3 +361,171 @@ def extract_document(pdf_path: str, doc_type: str) -> Dict[str, Any]:
     if is_mock_mode():
         return call_bedrock_mock(pdf_path, doc_type)
     return call_bedrock(pdf_path, doc_type)
+
+
+# ===========================================================================
+# 목적 B. 템플릿(필드 구조) 추출
+# ===========================================================================
+#
+# 위의 call_bedrock() / call_bedrock_mock() / extract_document() 은 "이미 값이
+# 채워진 실제 서류"에서 값을 추출하는 목적(목적 A)이며, 이 섹션과는 완전히
+# 별개의 파이프라인이다. 아래 함수들은 "테스트:검증용 문서/" 폴더의 견본
+# (placeholder 값으로 채워진) 서식 PDF에서, "이 문서를 작성하려면 어떤
+# 항목을 채워야 하는지" 그 필드 구조(템플릿) 자체를 추출하기 위해 사용한다.
+#
+# 이 결과는 schemas.py의 DOCUMENT_SCHEMAS를 정교화하기 위한 초안(draft)이며,
+# 사람이 검토 후 수동으로 schemas.py에 반영하는 용도로만 쓰인다.
+#
+# 목적 A 관련 함수(call_bedrock, call_bedrock_mock, extract_document,
+# build_prompt)는 이 섹션에서 전혀 수정하지 않으며, extract_templates.py
+# 에서만 아래 함수들을 사용한다.
+
+
+def build_template_extraction_prompt(doc_label: str) -> str:
+    """견본 서식 PDF에서 "필드 구조(템플릿)"만 추출하도록 지시하는 프롬프트를 생성한다.
+
+    build_prompt()와 목적이 다르므로 완전히 독립된 함수로 분리했다.
+    (build_prompt는 특정 doc_type의 스키마에 맞춰 "값"을 추출하는 프롬프트를 만들고,
+    이 함수는 스키마가 아직 없는 상태에서 "어떤 필드가 있는지"를 알아내는 프롬프트를 만든다.)
+    """
+
+    return (
+        f"당신은 한국 통관 서류 양식을 분석하는 전문가입니다.\n"
+        f"첨부된 PDF는 '{doc_label}' 문서의 작성 예시(견본) 서식입니다.\n\n"
+        "이 문서에는 999999, XXXXX, YYYY/MM/DD 와 같은 placeholder 값이나 "
+        "예시로 채워진 실제 값들이 적혀 있을 수 있습니다. "
+        "그 값들은 절대 추출하지 마세요. 오직 \"이 문서를 작성하려면 어떤 "
+        "입력 항목(칼럼)을 채워야 하는지\", 즉 문서의 필드 구조만 추출하세요.\n\n"
+        "각 필드마다 다음 정보를 포함하세요.\n"
+        "- field_name: 필드의 한글 명칭 (문서에 인쇄된 그대로, 예: \"수출자\", \"세번부호\")\n"
+        "- field_key: 영문 snake_case 키 제안 (예: exporter_name, hs_code)\n"
+        "- data_type: string / number / date / array 중 하나로 추정\n"
+        "- description: 이 필드가 어떤 정보를 의미하는지 간단한 설명\n"
+        "- is_repeated: 품명·규격 표처럼 여러 행이 반복되는 항목이면 true, 아니면 false\n\n"
+        "반복되는 섹션(표 형태로 여러 줄이 들어가는 부분, 예: 품목 내역 표)은 "
+        "행 하나하나를 개별 필드로 나열하지 말고, 하나의 array 필드로 묶어서 "
+        "표현하세요. 이때 data_type은 \"array\", is_repeated는 true로 설정하고, "
+        "그 표의 각 열(칼럼)에 해당하는 하위 필드 목록을 \"fields\" 라는 키에 "
+        "위와 동일한 형식(field_name, field_key, data_type, description, "
+        "is_repeated)의 객체 배열로 중첩시켜 표현하세요. array 타입이 아닌 "
+        "필드에는 \"fields\" 키를 포함하지 마세요.\n\n"
+        "출력은 반드시 다음 형식의 JSON 객체 하나만 출력하세요.\n"
+        "{\n"
+        '  "document_type": "문서 종류명",\n'
+        '  "fields": [\n'
+        "    {\n"
+        '      "field_name": "...",\n'
+        '      "field_key": "...",\n'
+        '      "data_type": "string|number|date|array",\n'
+        '      "description": "...",\n'
+        '      "is_repeated": true|false,\n'
+        '      "fields": [ ... ]  // data_type이 array인 경우에만 포함\n'
+        "    }\n"
+        "  ]\n"
+        "}\n\n"
+        "규칙:\n"
+        "1. 위 형식의 JSON 객체 하나만 출력하세요.\n"
+        "2. 설명, 마크다운 코드블록, 그 외 어떤 텍스트도 포함하지 말고 JSON만 출력하세요.\n"
+    )
+
+
+def _sanitize_template_doc_name(text: str) -> str:
+    """doc_name이 명시적으로 주어지지 않았을 때, doc_label로부터 Bedrock
+    document.name 제약(영숫자/공백/하이픈/괄호/대괄호, 연속 공백 불가)에
+    맞는 안전한 이름을 만들어내는 fallback 함수.
+
+    가능하면 extract_template_structure() 호출부에서 doc_name을 직접
+    넘겨주는 것을 권장한다 (한글 라벨만으로는 의미있는 영문 이름을
+    안정적으로 만들어내기 어렵기 때문).
+    """
+
+    safe = re.sub(r"[^0-9A-Za-z \-\(\)\[\]]", "", text)
+    safe = re.sub(r"\s{2,}", " ", safe).strip()
+    # 한글 라벨만 있고 괄호/특수문자만 남는 경우(예: "국내제조(포괄)확인서" -> "()")를
+    # 방어해, 알파벳/숫자가 하나도 남지 않으면 안전한 기본값으로 대체한다.
+    if not re.search(r"[0-9A-Za-z]", safe):
+        return "Document Template"
+    return safe
+
+
+def extract_template_structure(
+    pdf_path: str, doc_label: str, doc_name: Optional[str] = None
+) -> Dict[str, Any]:
+    """PDF 견본 서식에서 값이 아닌 "필드 구조(템플릿)"를 추출한다.
+
+    call_bedrock()과 파일 읽기/Converse 호출/JSON 파싱 구조는 유사하지만
+    목적(값 추출 vs 구조 추출)이 다르므로 별도 함수로 분리했다. doc_type
+    (schemas.py 의 키)이 아직 없는 상태에서도 사용할 수 있도록 doc_label
+    (사람이 읽는 한글 문서명)만 입력으로 받는다.
+
+    Args:
+        pdf_path: 분석할 견본 서식 PDF 경로.
+        doc_label: 문서 종류를 설명하는 한글 라벨 (예: "상업송장 (Commercial Invoice)").
+        doc_name: Bedrock document.name 파라미터로 사용할 안전한 영문 이름.
+            생략하면 doc_label로부터 안전한 이름을 유추한다 (권장: 호출부에서
+            명시적으로 넘길 것).
+
+    Returns:
+        {
+            "success": bool,
+            "data": {"document_type": str, "fields": list[dict]} | None,
+            "error": str | None,
+            "raw_response": str | None,
+        }
+    """
+
+    if not os.path.isfile(pdf_path):
+        return {
+            "success": False,
+            "data": None,
+            "error": f"파일을 찾을 수 없습니다: {pdf_path}",
+            "raw_response": None,
+        }
+
+    with open(pdf_path, "rb") as f:
+        pdf_bytes = f.read()
+
+    safe_doc_name = doc_name if doc_name else _sanitize_template_doc_name(doc_label)
+    prompt = build_template_extraction_prompt(doc_label)
+    model_id = get_model_id()
+
+    client = _get_bedrock_client()
+
+    last_raw_response: Optional[str] = None
+    last_error: Optional[str] = None
+
+    for attempt in range(MAX_JSON_RETRIES + 1):
+        try:
+            if attempt == 0:
+                raw_response = _converse(client, model_id, pdf_bytes, safe_doc_name, prompt)
+            else:
+                # 재시도: 이전 응답이 JSON으로 파싱되지 않았음을 알리고 다시 요청
+                retry_prompt = (
+                    prompt
+                    + "\n\n이전 응답은 유효한 JSON이 아니었습니다. 이전 응답:\n"
+                    + f"{last_raw_response}\n\n"
+                    "다시, 오직 유효한 JSON 객체만 출력하세요. 다른 텍스트는 절대 포함하지 마세요."
+                )
+                raw_response = _converse(client, model_id, pdf_bytes, safe_doc_name, retry_prompt)
+
+            last_raw_response = raw_response
+            data = _extract_json(raw_response)
+            return {
+                "success": True,
+                "data": data,
+                "error": None,
+                "raw_response": raw_response,
+            }
+        except json.JSONDecodeError as exc:
+            last_error = f"JSON 파싱 실패: {exc}"
+            continue
+        except Exception as exc:  # boto3 클라이언트 오류 등
+            last_error = f"Bedrock 호출 실패: {exc}"
+            break
+
+    return {
+        "success": False,
+        "data": None,
+        "error": last_error,
+        "raw_response": last_raw_response,
+    }
