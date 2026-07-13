@@ -1,0 +1,140 @@
+{
+  "document_type": "상업송장(Commercial Invoice)",
+  "fields": [
+    {
+      "field_name": "Seller",
+      "field_key": "seller",
+      "data_type": "string",
+      "description": "판매자/수출자 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Invoice No. and date",
+      "field_key": "invoice_info",
+      "data_type": "string",
+      "description": "송장 번호 및 날짜",
+      "is_repeated": false
+    },
+    {
+      "field_name": "L/C No. and date",
+      "field_key": "lc_info",
+      "data_type": "string",
+      "description": "신용장 번호 및 날짜",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Consignee",
+      "field_key": "consignee",
+      "data_type": "string",
+      "description": "수하인 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Buyer(if other than consignee)",
+      "field_key": "buyer",
+      "data_type": "string",
+      "description": "수하인과 다른 경우의 구매자 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Other references",
+      "field_key": "other_references",
+      "data_type": "string",
+      "description": "기타 참조 사항",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Departure date",
+      "field_key": "departure_date",
+      "data_type": "date",
+      "description": "출발 일자",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Vessel/flight",
+      "field_key": "vessel_flight",
+      "data_type": "string",
+      "description": "선박/항공편 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "From",
+      "field_key": "departure_place",
+      "data_type": "string",
+      "description": "출발지",
+      "is_repeated": false
+    },
+    {
+      "field_name": "To",
+      "field_key": "destination",
+      "data_type": "string",
+      "description": "도착지",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Terms of delivery and payment",
+      "field_key": "terms",
+      "data_type": "string",
+      "description": "인도 조건 및 지불 조건",
+      "is_repeated": false
+    },
+    {
+      "field_name": "상품 정보",
+      "field_key": "goods_details",
+      "data_type": "array",
+      "description": "상품 상세 정보 목록",
+      "is_repeated": true,
+      "fields": [
+        {
+          "field_name": "Shipping Marks",
+          "field_key": "shipping_marks",
+          "data_type": "string",
+          "description": "선적 마크",
+          "is_repeated": false
+        },
+        {
+          "field_name": "No.&kind of packages",
+          "field_key": "package_info",
+          "data_type": "string",
+          "description": "포장 수량 및 종류",
+          "is_repeated": false
+        },
+        {
+          "field_name": "Goods description",
+          "field_key": "description",
+          "data_type": "string",
+          "description": "상품 설명",
+          "is_repeated": false
+        },
+        {
+          "field_name": "Quantity",
+          "field_key": "quantity",
+          "data_type": "number",
+          "description": "수량",
+          "is_repeated": false
+        },
+        {
+          "field_name": "Unit price",
+          "field_key": "unit_price",
+          "data_type": "number",
+          "description": "단가",
+          "is_repeated": false
+        },
+        {
+          "field_name": "Amount",
+          "field_key": "amount",
+          "data_type": "number",
+          "description": "금액",
+          "is_repeated": false
+        }
+      ]
+    },
+    {
+      "field_name": "Signed by",
+      "field_key": "signature",
+      "data_type": "string",
+      "description": "서명",
+      "is_repeated": false
+    }
+  ]
+}

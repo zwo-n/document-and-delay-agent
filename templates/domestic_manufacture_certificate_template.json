@@ -1,0 +1,286 @@
+{
+  "document_type": "국내제조(포괄)확인서",
+  "fields": [
+    {
+      "field_name": "발급번호",
+      "field_key": "reference_number",
+      "data_type": "string",
+      "description": "발급자가 자체적으로 관리하는 발급번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "국내제조포괄확인기간",
+      "field_key": "blanket_period",
+      "data_type": "date",
+      "description": "반복 사용 기간 (최대 12개월)",
+      "is_repeated": false
+    },
+    {
+      "field_name": "공급하는 자",
+      "field_key": "supplier",
+      "data_type": "object",
+      "description": "물품을 공급하는 업체 정보",
+      "is_repeated": false,
+      "fields": [
+        {
+          "field_name": "상호",
+          "field_key": "company_name",
+          "data_type": "string",
+          "description": "공급업체명",
+          "is_repeated": false
+        },
+        {
+          "field_name": "사업자등록번호",
+          "field_key": "business_registration_number",
+          "data_type": "string",
+          "description": "공급업체 사업자등록번호",
+          "is_repeated": false
+        },
+        {
+          "field_name": "대표자성명",
+          "field_key": "representative_name",
+          "data_type": "string",
+          "description": "공급업체 대표자명",
+          "is_repeated": false
+        },
+        {
+          "field_name": "전화번호",
+          "field_key": "phone_number",
+          "data_type": "string",
+          "description": "공급업체 연락처",
+          "is_repeated": false
+        },
+        {
+          "field_name": "팩스번호",
+          "field_key": "fax_number",
+          "data_type": "string",
+          "description": "공급업체 팩스번호",
+          "is_repeated": false
+        },
+        {
+          "field_name": "주소",
+          "field_key": "address",
+          "data_type": "string",
+          "description": "공급업체 주소",
+          "is_repeated": false
+        },
+        {
+          "field_name": "전자우편주소",
+          "field_key": "email",
+          "data_type": "string",
+          "description": "공급업체 이메일",
+          "is_repeated": false
+        }
+      ]
+    },
+    {
+      "field_name": "공급받는 자",
+      "field_key": "recipient",
+      "data_type": "object",
+      "description": "물품을 공급받는 업체 정보",
+      "is_repeated": false,
+      "fields": [
+        {
+          "field_name": "상호",
+          "field_key": "company_name",
+          "data_type": "string",
+          "description": "수취업체명",
+          "is_repeated": false
+        },
+        {
+          "field_name": "사업자등록번호",
+          "field_key": "business_registration_number",
+          "data_type": "string",
+          "description": "수취업체 사업자등록번호",
+          "is_repeated": false
+        },
+        {
+          "field_name": "대표자성명",
+          "field_key": "representative_name",
+          "data_type": "string",
+          "description": "수취업체 대표자명",
+          "is_repeated": false
+        },
+        {
+          "field_name": "전화번호",
+          "field_key": "phone_number",
+          "data_type": "string",
+          "description": "수취업체 연락처",
+          "is_repeated": false
+        },
+        {
+          "field_name": "팩스번호",
+          "field_key": "fax_number",
+          "data_type": "string",
+          "description": "수취업체 팩스번호",
+          "is_repeated": false
+        },
+        {
+          "field_name": "주소",
+          "field_key": "address",
+          "data_type": "string",
+          "description": "수취업체 주소",
+          "is_repeated": false
+        },
+        {
+          "field_name": "전자우편주소",
+          "field_key": "email",
+          "data_type": "string",
+          "description": "수취업체 이메일",
+          "is_repeated": false
+        }
+      ]
+    },
+    {
+      "field_name": "공급물품 명세",
+      "field_key": "goods_statements",
+      "data_type": "array",
+      "description": "공급하는 물품의 상세 내역",
+      "is_repeated": true,
+      "fields": [
+        {
+          "field_name": "연번",
+          "field_key": "serial_number",
+          "data_type": "number",
+          "description": "물품 목록 일련번호",
+          "is_repeated": false
+        },
+        {
+          "field_name": "품목번호",
+          "field_key": "hs_code",
+          "data_type": "string",
+          "description": "HS 코드 6단위",
+          "is_repeated": false
+        },
+        {
+          "field_name": "품명·규격",
+          "field_key": "description_specification",
+          "data_type": "string",
+          "description": "물품의 이름과 규격",
+          "is_repeated": false
+        },
+        {
+          "field_name": "수량 및 단위",
+          "field_key": "quantity_unit",
+          "data_type": "string",
+          "description": "물품의 수량과 단위",
+          "is_repeated": false
+        },
+        {
+          "field_name": "가격",
+          "field_key": "value",
+          "data_type": "number",
+          "description": "물품의 가격(원화)",
+          "is_repeated": false
+        },
+        {
+          "field_name": "주요 생산공정",
+          "field_key": "production_process",
+          "data_type": "string",
+          "description": "물품의 주요 제조과정 및 공정방법",
+          "is_repeated": false
+        },
+        {
+          "field_name": "원산지 간이확인 물품 여부",
+          "field_key": "is_simplified_origin",
+          "data_type": "string",
+          "description": "원산지 간이확인 대상 물품 해당 여부",
+          "is_repeated": false
+        }
+      ]
+    },
+    {
+      "field_name": "재료 명세",
+      "field_key": "material_statements",
+      "data_type": "array",
+      "description": "사용된 재료의 상세 내역",
+      "is_repeated": true,
+      "fields": [
+        {
+          "field_name": "공급물품 연번",
+          "field_key": "goods_serial_number",
+          "data_type": "number",
+          "description": "공급물품 명세의 연번",
+          "is_repeated": false
+        },
+        {
+          "field_name": "재료연번",
+          "field_key": "material_serial_number",
+          "data_type": "number",
+          "description": "재료 목록 일련번호",
+          "is_repeated": false
+        },
+        {
+          "field_name": "품목번호",
+          "field_key": "hs_code",
+          "data_type": "string",
+          "description": "재료의 HS 코드 6단위",
+          "is_repeated": false
+        },
+        {
+          "field_name": "원산지재료 해당여부",
+          "field_key": "is_originating_material",
+          "data_type": "string",
+          "description": "원산지재료 여부(Y/N)",
+          "is_repeated": false
+        },
+        {
+          "field_name": "품명·규격",
+          "field_key": "description_specification",
+          "data_type": "string",
+          "description": "재료의 이름과 규격",
+          "is_repeated": false
+        },
+        {
+          "field_name": "수량 및 단위",
+          "field_key": "quantity_unit",
+          "data_type": "string",
+          "description": "재료의 수량과 단위",
+          "is_repeated": false
+        },
+        {
+          "field_name": "가격",
+          "field_key": "value",
+          "data_type": "number",
+          "description": "재료의 가격(원화)",
+          "is_repeated": false
+        },
+        {
+          "field_name": "비고",
+          "field_key": "remarks",
+          "data_type": "string",
+          "description": "추가 참고사항",
+          "is_repeated": false
+        }
+      ]
+    },
+    {
+      "field_name": "작성자",
+      "field_key": "declarer",
+      "data_type": "string",
+      "description": "확인서 작성자",
+      "is_repeated": false
+    },
+    {
+      "field_name": "직위",
+      "field_key": "title",
+      "data_type": "string",
+      "description": "작성자 직위",
+      "is_repeated": false
+    },
+    {
+      "field_name": "상호 및 주소",
+      "field_key": "company_name_address",
+      "data_type": "string",
+      "description": "작성자의 회사명과 주소",
+      "is_repeated": false
+    },
+    {
+      "field_name": "작성일",
+      "field_key": "declaration_date",
+      "data_type": "date",
+      "description": "확인서 작성일자",
+      "is_repeated": false
+    }
+  ]
+}

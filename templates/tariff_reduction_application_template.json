@@ -1,0 +1,147 @@
+{
+  "document_type": "관세감면(분납)/용도세율적용 신청서",
+  "fields": [
+    {
+      "field_name": "수입신고번호",
+      "field_key": "import_declaration_number",
+      "data_type": "string",
+      "description": "수입 신고서의 고유 식별 번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "신고일자",
+      "field_key": "declaration_date",
+      "data_type": "date",
+      "description": "수입 신고서 제출 일자",
+      "is_repeated": false
+    },
+    {
+      "field_name": "신청인",
+      "field_key": "applicant",
+      "data_type": "string",
+      "description": "신청인의 상호, 성명, 주소, 통관고유부호, 사업자등록번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "사업의 종류",
+      "field_key": "business_type",
+      "data_type": "string",
+      "description": "신청인의 사업 종류",
+      "is_repeated": false
+    },
+    {
+      "field_name": "신청내용",
+      "field_key": "application_details",
+      "data_type": "array",
+      "description": "감면 신청 상세 내역 (여러 란으로 구성)",
+      "is_repeated": true,
+      "fields": [
+        {
+          "field_name": "신청구분",
+          "field_key": "application_type",
+          "data_type": "string",
+          "description": "관세면제/감면/분할납부/용도세율적용 구분",
+          "is_repeated": false
+        },
+        {
+          "field_name": "감면분납부호",
+          "field_key": "reduction_installment_code",
+          "data_type": "string",
+          "description": "감면 또는 분할납부 관련 코드",
+          "is_repeated": false
+        },
+        {
+          "field_name": "H.S부호",
+          "field_key": "hs_code",
+          "data_type": "string",
+          "description": "품목분류번호",
+          "is_repeated": false
+        },
+        {
+          "field_name": "품명",
+          "field_key": "product_name",
+          "data_type": "string",
+          "description": "물품의 명칭",
+          "is_repeated": false
+        },
+        {
+          "field_name": "규격",
+          "field_key": "specification",
+          "data_type": "string",
+          "description": "물품의 규격",
+          "is_repeated": false
+        },
+        {
+          "field_name": "모델명",
+          "field_key": "model_name",
+          "data_type": "string",
+          "description": "물품의 모델명",
+          "is_repeated": false
+        },
+        {
+          "field_name": "제조일련번호",
+          "field_key": "serial_number",
+          "data_type": "string",
+          "description": "물품의 제조 일련번호",
+          "is_repeated": false
+        },
+        {
+          "field_name": "수량",
+          "field_key": "quantity",
+          "data_type": "number",
+          "description": "물품의 수량",
+          "is_repeated": false
+        },
+        {
+          "field_name": "신고가격",
+          "field_key": "declared_price",
+          "data_type": "number",
+          "description": "물품의 신고 가격 (USD)",
+          "is_repeated": false
+        },
+        {
+          "field_name": "감면액",
+          "field_key": "reduction_amount",
+          "data_type": "number",
+          "description": "감면받을 관세액 (KRW)",
+          "is_repeated": false
+        },
+        {
+          "field_name": "사용(설치)장소",
+          "field_key": "installation_location",
+          "data_type": "string",
+          "description": "물품의 사용 또는 설치 장소 정보",
+          "is_repeated": false
+        },
+        {
+          "field_name": "용도",
+          "field_key": "purpose",
+          "data_type": "string",
+          "description": "물품의 사용 용도",
+          "is_repeated": false
+        },
+        {
+          "field_name": "사후관리 세관",
+          "field_key": "post_management_customs",
+          "data_type": "string",
+          "description": "사후관리 담당 세관",
+          "is_repeated": false
+        }
+      ]
+    },
+    {
+      "field_name": "승인일자",
+      "field_key": "approval_date",
+      "data_type": "date",
+      "description": "신청서 승인 일자",
+      "is_repeated": false
+    },
+    {
+      "field_name": "담당자",
+      "field_key": "handler",
+      "data_type": "string",
+      "description": "처리 담당자 정보",
+      "is_repeated": false
+    }
+  ]
+}

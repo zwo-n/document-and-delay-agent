@@ -1,0 +1,231 @@
+{
+  "document_type": "간이수출신고서",
+  "fields": [
+    {
+      "field_name": "신고자",
+      "field_key": "declarant",
+      "data_type": "string",
+      "description": "수출신고를 하는 자의 이름",
+      "is_repeated": false
+    },
+    {
+      "field_name": "신고번호",
+      "field_key": "declaration_number",
+      "data_type": "string",
+      "description": "수출신고의 고유 식별번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "세관.과",
+      "field_key": "customs_division",
+      "data_type": "string",
+      "description": "담당 세관 및 과",
+      "is_repeated": false
+    },
+    {
+      "field_name": "신고일자",
+      "field_key": "declaration_date",
+      "data_type": "date",
+      "description": "수출신고를 하는 날짜",
+      "is_repeated": false
+    },
+    {
+      "field_name": "C/S구분",
+      "field_key": "cs_type",
+      "data_type": "string",
+      "description": "화물검사 구분 코드",
+      "is_repeated": false
+    },
+    {
+      "field_name": "수출대행자",
+      "field_key": "exporter",
+      "data_type": "string",
+      "description": "수출을 대행하는 업체명",
+      "is_repeated": false
+    },
+    {
+      "field_name": "통관고유부호",
+      "field_key": "clearance_code",
+      "data_type": "string",
+      "description": "업체의 통관 고유 식별번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "수출화주",
+      "field_key": "seller",
+      "data_type": "string",
+      "description": "실제 수출하는 화주",
+      "is_repeated": false
+    },
+    {
+      "field_name": "주소",
+      "field_key": "address",
+      "data_type": "string",
+      "description": "수출화주의 주소",
+      "is_repeated": false
+    },
+    {
+      "field_name": "대표자",
+      "field_key": "representative",
+      "data_type": "string",
+      "description": "수출화주의 대표자명",
+      "is_repeated": false
+    },
+    {
+      "field_name": "우편번호",
+      "field_key": "postal_code",
+      "data_type": "string",
+      "description": "수출화주의 우편번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "사업자등록번호",
+      "field_key": "business_license",
+      "data_type": "string",
+      "description": "사업자등록번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "거래구분",
+      "field_key": "transaction_type",
+      "data_type": "string",
+      "description": "거래의 종류 구분 코드",
+      "is_repeated": false
+    },
+    {
+      "field_name": "결제방법",
+      "field_key": "payment_type",
+      "data_type": "string",
+      "description": "대금 결제 방식 코드",
+      "is_repeated": false
+    },
+    {
+      "field_name": "목적국",
+      "field_key": "destination_country",
+      "data_type": "string",
+      "description": "수출 목적지 국가 코드",
+      "is_repeated": false
+    },
+    {
+      "field_name": "적재항",
+      "field_key": "port_of_loading",
+      "data_type": "string",
+      "description": "화물을 선적하는 항구",
+      "is_repeated": false
+    },
+    {
+      "field_name": "구매자",
+      "field_key": "buyer",
+      "data_type": "string",
+      "description": "해외 구매자 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "품명·규격",
+      "field_key": "items",
+      "data_type": "array",
+      "description": "수출물품의 상세 정보",
+      "is_repeated": true,
+      "fields": [
+        {
+          "field_name": "제조자",
+          "field_key": "manufacturer",
+          "data_type": "string",
+          "description": "물품의 제조자 정보",
+          "is_repeated": false
+        },
+        {
+          "field_name": "환급신청인",
+          "field_key": "drawback_applicant",
+          "data_type": "string",
+          "description": "관세환급 신청자 구분",
+          "is_repeated": false
+        },
+        {
+          "field_name": "품명",
+          "field_key": "item_description",
+          "data_type": "string",
+          "description": "수출물품의 품명",
+          "is_repeated": false
+        },
+        {
+          "field_name": "모델·규격",
+          "field_key": "model_standard",
+          "data_type": "string",
+          "description": "물품의 모델명과 규격",
+          "is_repeated": false
+        },
+        {
+          "field_name": "수량(EA)",
+          "field_key": "quantity",
+          "data_type": "number",
+          "description": "수출물품의 수량",
+          "is_repeated": false
+        },
+        {
+          "field_name": "단가(USD)",
+          "field_key": "unit_value",
+          "data_type": "number",
+          "description": "물품 단위당 가격(USD)",
+          "is_repeated": false
+        },
+        {
+          "field_name": "금액(USD)",
+          "field_key": "value",
+          "data_type": "number",
+          "description": "총 금액(USD)",
+          "is_repeated": false
+        },
+        {
+          "field_name": "세번부호",
+          "field_key": "hs_code",
+          "data_type": "string",
+          "description": "품목분류번호",
+          "is_repeated": false
+        },
+        {
+          "field_name": "순중량(KG)",
+          "field_key": "net_weight",
+          "data_type": "number",
+          "description": "물품의 순중량",
+          "is_repeated": false
+        }
+      ]
+    },
+    {
+      "field_name": "총중량(KG)",
+      "field_key": "total_weight",
+      "data_type": "number",
+      "description": "전체 물품의 총중량",
+      "is_repeated": false
+    },
+    {
+      "field_name": "총포장갯수(EA)",
+      "field_key": "total_package",
+      "data_type": "number",
+      "description": "전체 포장의 개수",
+      "is_repeated": false
+    },
+    {
+      "field_name": "운임(\\)",
+      "field_key": "freight",
+      "data_type": "number",
+      "description": "운송비용",
+      "is_repeated": false
+    },
+    {
+      "field_name": "주문번호",
+      "field_key": "purchase_order_no",
+      "data_type": "string",
+      "description": "구매 주문 번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "배송번호",
+      "field_key": "shipping_no",
+      "data_type": "string",
+      "description": "배송 추적 번호",
+      "is_repeated": false
+    }
+  ]
+}

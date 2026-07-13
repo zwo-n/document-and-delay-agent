@@ -1,0 +1,119 @@
+{
+  "document_type": "한중 FTA 원산지증명서",
+  "fields": [
+    {
+      "field_name": "증명서 번호",
+      "field_key": "certificate_number",
+      "data_type": "string",
+      "description": "원산지증명서의 고유 식별 번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "수출자의 이름과 주소, 국가",
+      "field_key": "exporter_details",
+      "data_type": "string",
+      "description": "수출자의 법적 이름, 주소 및 국가 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "생산자의 이름과 주소, 국가",
+      "field_key": "producer_details",
+      "data_type": "string",
+      "description": "생산자의 법적 이름, 주소 및 국가 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "수하인의 이름과 주소, 국가",
+      "field_key": "consignee_details",
+      "data_type": "string",
+      "description": "수하인의 법적 이름, 주소 및 국가 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "운송수단 및 경로",
+      "field_key": "transport_details",
+      "data_type": "string",
+      "description": "운송 수단, 경로, 출발일자, 운송수단 번호, 선적항, 하역항 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "비고",
+      "field_key": "remarks",
+      "data_type": "string",
+      "description": "추가 참고사항",
+      "is_repeated": false
+    },
+    {
+      "field_name": "물품상세정보",
+      "field_key": "goods_details",
+      "data_type": "array",
+      "description": "수출 물품의 상세 정보 목록",
+      "is_repeated": true,
+      "fields": [
+        {
+          "field_name": "항목번호",
+          "field_key": "item_number",
+          "data_type": "number",
+          "description": "물품의 연번",
+          "is_repeated": false
+        },
+        {
+          "field_name": "포장의 화인 및 번호",
+          "field_key": "marks_and_numbers",
+          "data_type": "string",
+          "description": "물품 포장에 표시된 화인 및 번호",
+          "is_repeated": false
+        },
+        {
+          "field_name": "포장수량·종류 및 품명",
+          "field_key": "package_details",
+          "data_type": "string",
+          "description": "포장의 수량, 종류 및 물품의 상세 설명",
+          "is_repeated": false
+        },
+        {
+          "field_name": "HS 코드",
+          "field_key": "hs_code",
+          "data_type": "string",
+          "description": "6단위 HS 품목번호",
+          "is_repeated": false
+        },
+        {
+          "field_name": "원산지결정기준",
+          "field_key": "origin_criterion",
+          "data_type": "string",
+          "description": "해당 물품의 원산지결정기준 코드",
+          "is_repeated": false
+        },
+        {
+          "field_name": "총중량/수량",
+          "field_key": "quantity",
+          "data_type": "string",
+          "description": "킬로그램 단위의 총중량 또는 다른 수량 단위",
+          "is_repeated": false
+        },
+        {
+          "field_name": "송품장 번호 및 일자",
+          "field_key": "invoice_details",
+          "data_type": "string",
+          "description": "송품장 번호와 발행일자",
+          "is_repeated": false
+        }
+      ]
+    },
+    {
+      "field_name": "수출자 신고",
+      "field_key": "exporter_declaration",
+      "data_type": "string",
+      "description": "수출자의 원산지 신고 내용",
+      "is_repeated": false
+    },
+    {
+      "field_name": "증명기관 확인",
+      "field_key": "certification",
+      "data_type": "string",
+      "description": "발급기관의 확인 내용",
+      "is_repeated": false
+    }
+  ]
+}
