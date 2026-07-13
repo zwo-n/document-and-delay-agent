@@ -1,12 +1,12 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   recommendDocuments, getRequiredDocuments, addRequiredDocument, deleteRequiredDocument,
   generateSingleDocument, getDocuments, updateDocument,
   uploadDocument, getUploadedDocuments,
 } from '../api/client';
-import type { RequiredDocument, GeneratedDocument, UploadedDocument } from '../types';
+import type { ProjectDocument } from '../types';
 
-// 백엔드 DocumentGenerationService.normalizeDocType()과 동일한 규칙으로
+// 백엔드 DocumentServiceUtil.slug()와 동일한 규칙으로
 // "Commercial Invoice" / "commercial_invoice" 등 표기가 달라도 같은 서류로 매칭한다.
 function normalizeDocType(type: string): string {
   if (!type) return '';
@@ -16,16 +16,16 @@ function normalizeDocType(type: string): string {
     .replace(/^_|_$/g, '');
 }
 
-export default function DocumentManagement({ caseId }: { caseId: number }) {
-  const [requiredDocs, setRequiredDocs] = useState<RequiredDocument[]>([]);
-  const [generatedDocs, setGeneratedDocs] = useState<GeneratedDocument[]>([]);
-  const [uploadedDocs, setUploadedDocs] = useState<UploadedDocument[]>([]);
+export default function DocumentManagement({ caseId }: { caseId: string }) {
+  const [requiredDocs, setRequiredDocs] = useState<ProjectDocument[]>([]);
+  const [generatedDocs, setGeneratedDocs] = useState<ProjectDocument[]>([]);
+  const [uploadedDocs, setUploadedDocs] = useState<ProjectDocument[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [recommending, setRecommending] = useState(false);
   const [genLoadingType, setGenLoadingType] = useState<string | null>(null);
   const [uploadingType, setUploadingType] = useState<string | null>(null);
   const [expandedType, setExpandedType] = useState<string | null>(null);
-  const [editId, setEditId] = useState<number | null>(null);
+  const [editType, setEditType] = useState<string | null>(null);
   const [editContent, setEditContent] = useState('');
 
   // 직접 추가 폼
@@ -33,8 +33,6 @@ export default function DocumentManagement({ caseId }: { caseId: number }) {
   const [newDocType, setNewDocType] = useState('');
   const [newDocReason, setNewDocReason] = useState('');
   const [newDocRequired, setNewDocRequired] = useState(true);
-
-  const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   useEffect(() => { loadAll(); }, [caseId]);
 
@@ -81,11 +79,11 @@ export default function DocumentManagement({ caseId }: { caseId: number }) {
     }
   };
 
-  const handleDeleteRequired = async (docId: number) => {
+  const handleDeleteRequired = async (documentType: string) => {
     if (!confirm('이 서류 항목을 목록에서 삭제할까요?')) return;
     try {
-      await deleteRequiredDocument(caseId, docId);
-      setRequiredDocs(prev => prev.filter(d => d.id !== docId));
+      await deleteRequiredDocument(caseId, documentType);
+      setRequiredDocs(prev => prev.filter(d => d.document_type !== documentType));
     } catch {
       alert('삭제 실패');
     }
@@ -96,7 +94,7 @@ export default function DocumentManagement({ caseId }: { caseId: number }) {
     try {
       const res = await generateSingleDocument(caseId, documentType);
       setGeneratedDocs(prev => {
-        const idx = prev.findIndex(d => d.id === res.data.id);
+        const idx = prev.findIndex(d => d.document_type === res.data.document_type);
         if (idx >= 0) { const next = [...prev]; next[idx] = res.data; return next; }
         return [...prev, res.data];
       });
@@ -121,10 +119,10 @@ export default function DocumentManagement({ caseId }: { caseId: number }) {
     }
   };
 
-  const handleSaveEdit = async (docId: number) => {
+  const handleSaveEdit = async (documentType: string) => {
     try {
-      await updateDocument(caseId, docId, editContent);
-      setEditId(null);
+      await updateDocument(caseId, documentType, editContent);
+      setEditType(null);
       const res = await getDocuments(caseId);
       setGeneratedDocs(res.data);
     } catch {
@@ -195,11 +193,11 @@ export default function DocumentManagement({ caseId }: { caseId: number }) {
               const ups = findUploaded(rd.document_type);
               const isExpanded = expandedType === rd.document_type;
               return (
-                <React.Fragment key={rd.id}>
+                <React.Fragment key={rd.document_type}>
                   <tr style={{ borderBottom: '1px solid #eee' }}>
                     <td style={td}>
                       <strong>{rd.document_type}</strong>
-                      {rd.source === 'manual' && (
+                      {rd.source === 'MANUAL' && (
                         <span style={{ marginLeft: 6, fontSize: 11, color: '#ff6f00', border: '1px solid #ff6f00', borderRadius: 3, padding: '1px 5px' }}>직접 추가</span>
                       )}
                     </td>
@@ -227,8 +225,8 @@ export default function DocumentManagement({ caseId }: { caseId: number }) {
                             {isExpanded ? '접기' : '내용 보기'}
                           </button>
                         )}
-                        {rd.source === 'manual' && (
-                          <button onClick={() => handleDeleteRequired(rd.id)} style={{ ...smallBtnOutline, color: '#c62828', borderColor: '#c62828' }}>
+                        {rd.source === 'MANUAL' && (
+                          <button onClick={() => handleDeleteRequired(rd.document_type)} style={{ ...smallBtnOutline, color: '#c62828', borderColor: '#c62828' }}>
                             삭제
                           </button>
                         )}
@@ -242,17 +240,17 @@ export default function DocumentManagement({ caseId }: { caseId: number }) {
                           <div style={{ marginTop: 12 }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                               <strong style={{ fontSize: 13 }}>생성된 서류 (v{gen.version})</strong>
-                              {editId !== gen.id && (
-                                <button onClick={() => { setEditId(gen.id); setEditContent(gen.content); }} style={smallBtnOutline}>✏️ 편집</button>
+                              {editType !== gen.document_type && (
+                                <button onClick={() => { setEditType(gen.document_type); setEditContent(gen.content || ''); }} style={smallBtnOutline}>✏️ 편집</button>
                               )}
                             </div>
-                            {editId === gen.id ? (
+                            {editType === gen.document_type ? (
                               <>
                                 <textarea value={editContent} onChange={e => setEditContent(e.target.value)} rows={12}
                                   style={{ width: '100%', fontFamily: 'monospace', fontSize: 12, padding: 8, border: '1px solid #ddd', borderRadius: 4, marginTop: 6 }} />
                                 <div style={{ marginTop: 8, display: 'flex', gap: 8 }}>
-                                  <button onClick={() => handleSaveEdit(gen.id)} style={{ ...btn, fontSize: 12, padding: '6px 14px' }}>저장</button>
-                                  <button onClick={() => setEditId(null)} style={{ ...btnOutline, fontSize: 12, padding: '6px 14px' }}>취소</button>
+                                  <button onClick={() => handleSaveEdit(gen.document_type)} style={{ ...btn, fontSize: 12, padding: '6px 14px' }}>저장</button>
+                                  <button onClick={() => setEditType(null)} style={{ ...btnOutline, fontSize: 12, padding: '6px 14px' }}>취소</button>
                                 </div>
                               </>
                             ) : (
@@ -264,10 +262,10 @@ export default function DocumentManagement({ caseId }: { caseId: number }) {
                           <div style={{ marginTop: 12 }}>
                             <strong style={{ fontSize: 13 }}>업로드된 파일</strong>
                             {ups.map(u => (
-                              <div key={u.id} style={{ border: '1px solid #e0e0e0', borderRadius: 6, padding: 10, marginTop: 6, background: 'white' }}>
+                              <div key={u.document_type} style={{ border: '1px solid #e0e0e0', borderRadius: 6, padding: 10, marginTop: 6, background: 'white' }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
                                   <span>{u.file_name}</span>
-                                  <span style={{ color: '#888', fontSize: 12 }}>{u.uploaded_at.split('T')[0]}</span>
+                                  <span style={{ color: '#888', fontSize: 12 }}>{u.uploaded_at?.split('T')[0]}</span>
                                 </div>
                                 {u.ocr_text && (
                                   <details style={{ marginTop: 6 }}>

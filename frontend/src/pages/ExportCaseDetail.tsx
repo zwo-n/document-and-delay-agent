@@ -24,7 +24,7 @@ export default function ExportCaseDetail() {
   const [activeStep, setActiveStep] = useState('info');
   const [loading, setLoading] = useState(true);
 
-  const caseId = parseInt(id || '0');
+  const caseId = id || '';
 
   useEffect(() => { loadCase(); }, [caseId]);
 
