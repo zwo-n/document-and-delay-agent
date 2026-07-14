@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import {
   recommendDocuments, getRequiredDocuments, addRequiredDocument, deleteRequiredDocument,
-  generateSingleDocument, getDocuments, updateDocument,
-  uploadDocument, getUploadedDocuments,
+  getDocuments, updateDocument,
+  getUploadedDocuments, runDocumentAgent, runDocumentAgentWithFile,
 } from '../api/client';
-import type { ProjectDocument } from '../types';
+import type { ProjectDocument, AgentResponse } from '../types';
+import AgentLogPanel from '../components/AgentLogPanel';
 
 // 백엔드 DocumentServiceUtil.slug()와 동일한 규칙으로
 // "Commercial Invoice" / "commercial_invoice" 등 표기가 달라도 같은 서류로 매칭한다.
@@ -25,6 +26,7 @@ export default function DocumentManagement({ caseId }: { caseId: string }) {
   const [genLoadingType, setGenLoadingType] = useState<string | null>(null);
   const [uploadingType, setUploadingType] = useState<string | null>(null);
   const [expandedType, setExpandedType] = useState<string | null>(null);
+  const [agentLog, setAgentLog] = useState<AgentResponse | null>(null);
   const [editType, setEditType] = useState<string | null>(null);
   const [editContent, setEditContent] = useState('');
 
@@ -89,15 +91,20 @@ export default function DocumentManagement({ caseId }: { caseId: string }) {
     }
   };
 
+  // "서류 생성" 버튼 -> Document Agent 호출 (KNOWLEDGE_SEARCH -> GENERATE_DOCUMENT -> STORAGE를
+  // Agent가 스스로 선택해서 실행한다). 저장 스키마가 기존 DocumentService와 동일해서
+  // 결과는 기존 getDocuments()로 다시 조회하면 그대로 보인다.
   const handleGenerate = async (documentType: string) => {
     setGenLoadingType(documentType);
     try {
-      const res = await generateSingleDocument(caseId, documentType);
-      setGeneratedDocs(prev => {
-        const idx = prev.findIndex(d => d.document_type === res.data.document_type);
-        if (idx >= 0) { const next = [...prev]; next[idx] = res.data; return next; }
-        return [...prev, res.data];
+      const res = await runDocumentAgent({
+        message: `${documentType} 만들어줘`,
+        projectId: caseId,
+        documentType,
       });
+      setAgentLog(res.data);
+      const genRes = await getDocuments(caseId);
+      setGeneratedDocs(genRes.data);
       setExpandedType(documentType);
     } catch {
       alert('서류 생성 실패');
@@ -106,11 +113,18 @@ export default function DocumentManagement({ caseId }: { caseId: string }) {
     }
   };
 
+  // "서류 업로드" 버튼 -> Document Agent 호출 (파일 첨부 요청, OCR -> STORAGE를 Agent가 선택).
   const handleUploadFor = async (documentType: string, file: File) => {
     setUploadingType(documentType);
     try {
-      const res = await uploadDocument(caseId, file, documentType);
-      setUploadedDocs(prev => [...prev, res.data]);
+      const res = await runDocumentAgentWithFile(file, {
+        message: `이 ${documentType} 파일을 저장해줘`,
+        projectId: caseId,
+        documentType,
+      });
+      setAgentLog(res.data);
+      const upRes = await getUploadedDocuments(caseId);
+      setUploadedDocs(upRes.data);
       setExpandedType(documentType);
     } catch {
       alert('업로드 실패');
@@ -286,6 +300,8 @@ export default function DocumentManagement({ caseId }: { caseId: string }) {
           </tbody>
         </table>
       )}
+
+      <AgentLogPanel response={agentLog} />
     </div>
   );
 }

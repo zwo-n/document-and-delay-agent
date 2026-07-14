@@ -1,7 +1,8 @@
 import axios from 'axios';
 import type {
   ExportCase, ExportCaseCreateData, ProjectDocument,
-  ValidationIssue, RiskPrediction, ReviewReport, CustomsHistory
+  ValidationIssue, RiskPrediction, ReviewReport, CustomsHistory,
+  AgentRequest, AgentResponse,
 } from '../types';
 
 const API_BASE = (import.meta as any).env?.VITE_API_URL || 'http://localhost:8000/api';
@@ -87,3 +88,26 @@ export const getCustomsHistory = (caseId: string) =>
 // === Templates ===
 export const searchTemplates = (params: { import_country?: string; hs_code?: string; item_name?: string }) =>
   api.get<ExportCase[]>('/export-cases/templates/search', { params });
+
+// === Document Agent (Bedrock Agentic RAG) ===
+// 자연어 요청 하나로 문서 생성/OCR/검증/문서간대조를 모두 처리하는 단일 진입점.
+// Agent가 요청 내용을 보고 스스로 필요한 Tool을 선택해 실행한다.
+
+/** 파일 없는 요청: 문서 생성, 재검토, 여러 문서 비교 등. */
+export const runDocumentAgent = (request: AgentRequest) =>
+  api.post<AgentResponse>('/agent/document', request);
+
+/** 파일이 첨부된 요청: "이 파일 검토해줘" 등. */
+export const runDocumentAgentWithFile = (
+  file: File,
+  fields: { message?: string; projectId?: string; documentType?: string }
+) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (fields.message) formData.append('message', fields.message);
+  if (fields.projectId) formData.append('projectId', fields.projectId);
+  if (fields.documentType) formData.append('documentType', fields.documentType);
+  return api.post<AgentResponse>('/agent/document/upload', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+};
