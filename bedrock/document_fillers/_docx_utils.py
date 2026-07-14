@@ -16,13 +16,74 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable, Iterator, List, Optional, Pattern
 
+from docx.oxml.ns import qn
+from docx.table import Table
+from docx.text.paragraph import Paragraph
+
+
+def _reset_character_spacing(run) -> None:
+    """run의 rPr에 있는 문자 간격(character spacing, <w:spacing>) 설정을 제거한다.
+
+    참고 문서의 라벨 run(예: "제조자" 2~3글자)에는 좁은 칸에 글자를 맞춰 넣기 위해
+    강한 음수 자간(예: w:spacing="-77", 약 -3.85pt)이 걸려 있는 경우가 있다.
+    set_paragraph_text()가 문단 전체 텍스트를 이 run에 몰아넣으면, 원래 2~3글자에만
+    맞춰 튜닝된 음수 자간이 훨씬 긴 교체 문자열 전체에 적용되어 글자가 서로 겹쳐
+    보이는 문제가 생긴다 (도형/텍스트박스 문제가 아니라 순수 문자 서식 문제).
+
+    자간은 원본의 특정 glyph 시퀀스 길이에 맞춰 튜닝된 값이므로, 텍스트를 통째로
+    교체하는 시점에는 더 이상 유효하지 않다고 보는 것이 안전하다. 따라서
+    set_paragraph_text()가 호출될 때마다 무조건 제거한다.
+    """
+
+    rPr = run._element.find(qn("w:rPr"))
+    if rPr is None:
+        return
+    spacing = rPr.find(qn("w:spacing"))
+    if spacing is not None:
+        rPr.remove(spacing)
+
+
+def _run_has_graphic(run) -> bool:
+    """run 안에 도형/이미지/텍스트박스(<w:drawing>, VML <w:pict>) 등 텍스트가
+    아닌 그래픽 콘텐츠가 들어있는지 확인한다.
+
+    `run.text = ""`(python-docx의 CT_R.text setter)는 내부적으로
+    `clear_content()`를 호출해 `<w:rPr>`를 제외한 run의 모든 자식 요소를
+    지운다. run에 텍스트(<w:t>)만 있다면 문제가 없지만, 도형이 함께 들어있는
+    run에 대해 호출하면 도형 자체가 통째로 삭제되어 버린다 (예: "모델·규격"
+    셀 위에 얹힌 플로팅 텍스트박스가 흔적도 없이 사라지는 문제). 이런 run은
+    set_paragraph_text()에서 절대 비우면 안 된다.
+    """
+
+    # ".//"(재귀 검색)를 써야 한다: 도형이 <w:r>의 직계 자식이 아니라
+    # <mc:AlternateContent><mc:Choice>/<mc:Fallback> 아래에 감싸여 있는 경우가
+    # 흔하다 (Word가 신버전 렌더링(Choice)과 구버전 호환용 VML 렌더링(Fallback)을
+    # 동시에 저장하기 때문). 직계 자식만 보는 find()로는 이런 run을 그래픽이
+    # 없는 일반 텍스트 run으로 오판해 통째로 지워버리게 된다.
+    return run._r.find(".//" + qn("w:drawing")) is not None or run._r.find(".//" + qn("w:pict")) is not None
+
 
 def set_paragraph_text(paragraph, new_text: str) -> None:
-    """문단의 전체 텍스트를 new_text로 교체한다 (기존 run 서식은 첫 run 기준으로 유지)."""
+    """문단의 전체 텍스트를 new_text로 교체한다 (기존 run 서식은 대표 run 기준으로 유지).
 
-    if paragraph.runs:
-        paragraph.runs[0].text = new_text
-        for run in paragraph.runs[1:]:
+    도형(<w:drawing>)이나 VML 이미지(<w:pict>)를 담고 있는 run은 절대 비우거나
+    텍스트를 덮어쓰지 않는다 (_run_has_graphic 참고: run.text 대입이
+    clear_content()를 호출해 도형 자체를 삭제해버리기 때문). new_text는
+    도형이 없는 run 중 첫 번째 run에 넣고, 그 외 도형이 없는 run들만 비운다.
+    문단에 도형이 없는 run이 하나도 없으면(전부 도형뿐인 문단) 새 run을
+    추가해 텍스트를 담는다.
+
+    대표 run에 남아있을 수 있는 문자 간격(자간) 설정은 원본 텍스트 길이에 맞춰
+    튜닝된 값이라 새 텍스트에는 맞지 않을 수 있으므로 함께 제거한다
+    (자간 겹침으로 인한 텍스트 오버랩 방지, 자세한 설명은 _reset_character_spacing 참고).
+    """
+
+    text_runs = [run for run in paragraph.runs if not _run_has_graphic(run)]
+
+    if text_runs:
+        text_runs[0].text = new_text
+        _reset_character_spacing(text_runs[0])
+        for run in text_runs[1:]:
             run.text = ""
     else:
         paragraph.add_run(new_text)
@@ -99,12 +160,26 @@ def format_value(value: Any) -> str:
 
 
 # 프로젝트 참고 문서들에서 공통적으로 쓰이는 미채움(unfilled) placeholder 패턴.
-# - "X"가 2개 이상 연속: 문자열 placeholder (예: XXXXXXXX-9-99-9-99-9의 X 부분)
-# - "9"가 3개 이상 연속: 숫자 placeholder (예: 999999). 실제 금액/수량 값에도
+#
+# 아래 "그룹 패턴"들을 개별(단일 구간) 패턴보다 먼저 목록에 두는 것이 중요하다.
+# "XXXXXXXX-9-99-9-99-9"나 "999,999,999.99" 같은 구조화된 placeholder는 X/9가
+# 2~3개 미만인 짧은 구간(예: "9", "99")을 포함할 수 있어, 개별 패턴만 적용하면
+# 그 짧은 구간은 놓치고 구분자(하이픈/콤마/점)만 파편으로 남는다
+# (예: "-9-99-9-99-9", ",,,", "$,,,,, ₩,,,"). 그룹 패턴이 구분자로 이어진
+# X/9 시퀀스 전체를 하나의 placeholder로 인식해 통째로 지우도록 하여 이를 막는다.
+#
+# - 하이픈으로 구분된 구조화된 placeholder 그룹(통관고유부호, 사업자등록번호,
+#   세번부호 등): "XXXXXXXX-9-99-9-99-9", "999-99-99999", "9999.99-9999".
+# - 콤마/점으로 구분된 숫자 placeholder 그룹(금액/수량 등): "999,999,999",
+#   "9,999,999,999.99", "999.999,999.999". 통화 기호($, ₩, \(원화 역슬래시
+#   표기))나 공백이 앞에 붙는 경우도 있어 그 부분도 함께 매칭해 지운다.
+# - "X"가 2개 이상 연속: 그 외 단독 문자열 placeholder.
+# - "9"가 3개 이상 연속: 그 외 단독 숫자 placeholder. 실제 금액/수량 값에도
 #   "99"(2연속)는 흔히 등장할 수 있어(예: 199,900원) 오탐을 줄이기 위해
 #   숫자는 3연속 이상만 placeholder로 간주한다.
 # - YYYY/MM/DD, YY.MM.DD 류: 날짜 placeholder (구분자 '/', '-', '.' 모두 허용)
 DEFAULT_PLACEHOLDER_PATTERNS: List[str] = [
+    r"(?<!\d)[$₩￦\\]?\s?(?:X+|9+)(?:[,.-](?:X+|9+)){1,}",
     r"X{2,}",
     r"9{3,}",
     r"YYYY[/\-.]MM[/\-.]DD",
@@ -122,8 +197,58 @@ def _iter_tables_recursive(tables: Iterable) -> Iterator[Any]:
                 yield from _iter_tables_recursive(cell.tables)
 
 
+def _iter_floating_shape_tables(doc) -> Iterator[Any]:
+    """플로팅 도형/텍스트박스(예: 페이지에 절대 위치로 얹힌 도형) 안에 들어있는
+    표를 찾아 docx.table.Table로 감싸서 순회한다.
+
+    참고 문서 중 일부(간이수출신고서.docx의 "모델·규격", "세관기재란" 등)는
+    표처럼 보이는 내용이 실제로는 일반 표 셀이 아니라, 문단(<w:p>) 안에
+    <mc:AlternateContent>(신버전 Word용 Choice / 구버전용 Fallback 이중 구조)로
+    감싸인 플로팅 도형이고, 그 도형의 <w:txbxContent>(도형 내부 콘텐츠) 안에
+    또 다른 <w:tbl>이 통째로 들어있는 구조다.
+
+    이런 도형 내부 표는 python-docx의 `doc.tables`(최상위 표 목록)에 전혀
+    포함되지 않는 별도의 XML 서브트리라서, `doc.tables`에서 시작하는
+    `_iter_tables_recursive()`로는 절대 도달할 수 없다. 이 때문에 이런 도형
+    안에 있는 placeholder(예: "모델·규격" 셀의 XXXX 블록)가 clear_placeholder_
+    patterns()의 순회에서 완전히 누락되는 문제가 있었다. 이 함수는 문서 본문
+    전체에서 <w:txbxContent> 엘리먼트를 직접 찾아 그 바로 아래(direct child)에
+    있는 <w:tbl>들을 Table로 감싸서 반환함으로써 그 구멍을 메운다.
+
+    Choice와 Fallback 양쪽에 동일한 내용이 중복 저장되어 있으므로(Word가 실행
+    버전에 따라 한쪽만 렌더링), 양쪽 다 순회해서 지워야 어느 Word 버전에서
+    열어도 placeholder가 남지 않는다.
+    """
+
+    body = doc.element.body
+    txbx_contents = body.findall(".//{*}txbxContent")
+    for txbx in txbx_contents:
+        # 직계 자식(top-level) <w:tbl>만 취한다. 표 안에 중첩된 표는
+        # _iter_tables_recursive()가 해당 표의 셀을 통해 알아서 재귀 처리하므로,
+        # 여기서 ".//"(모든 하위)로 찾으면 같은 중첩 표를 중복으로 yield하게 된다.
+        for tbl_el in txbx.findall("./" + qn("w:tbl")):
+            yield Table(tbl_el, doc)
+
+
+def _iter_floating_shape_paragraphs(doc) -> Iterator[Any]:
+    """플로팅 도형/텍스트박스 안에서, 표에 속하지 않고 직접 위치한 문단
+    (<w:txbxContent>의 직계 자식 <w:p>)을 찾아 Paragraph로 감싸서 순회한다.
+
+    도형 내부에 표 없이 문단만 있는 경우(예: 단순 안내문 텍스트박스)를 위한
+    보충 경로. _iter_floating_shape_tables()가 표 내부는 이미 커버하므로,
+    여기서는 txbxContent의 "직계" 문단만 다뤄 중복 순회를 피한다.
+    """
+
+    body = doc.element.body
+    txbx_contents = body.findall(".//{*}txbxContent")
+    for txbx in txbx_contents:
+        for p_el in txbx.findall("./" + qn("w:p")):
+            yield Paragraph(p_el, doc)
+
+
 def iter_all_paragraphs(doc) -> Iterator[Any]:
-    """문서 본문 문단 + 모든 표의 셀(중첩 표 포함) 문단을 모두 순회한다.
+    """문서 본문 문단 + 모든 표의 셀(중첩 표 포함) 문단 + 플로팅 도형/텍스트박스
+    내부(표 포함)의 문단까지 전부 순회한다.
 
     generate_document.py의 validate_generated_document() 등 문서 전체 텍스트를
     검사해야 하는 다른 모듈에서도 재사용할 수 있도록 공개(public) 함수로 둔다.
@@ -136,6 +261,13 @@ def iter_all_paragraphs(doc) -> Iterator[Any]:
         for cell in unique_cells(table):
             for paragraph in cell.paragraphs:
                 yield paragraph
+
+    for table in _iter_tables_recursive(list(_iter_floating_shape_tables(doc))):
+        for cell in unique_cells(table):
+            for paragraph in cell.paragraphs:
+                yield paragraph
+
+    yield from _iter_floating_shape_paragraphs(doc)
 
 
 def scan_placeholder_patterns(
