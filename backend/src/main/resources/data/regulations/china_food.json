@@ -1,0 +1,19 @@
+[
+  {
+    "country": "중국",
+    "item_category": "식품",
+    "hs_code_prefix": "2106",
+    "title": "중국 식품 수입 규정 - GACC 등록 필수 서류",
+    "content": "중국으로 식품 수출 시 해관총서(GACC) 규정을 준수해야 합니다.\n1. GACC 해외생산기업 등록번호 - 2022년 시행 제248호령에 따라 모든 해외 식품 생산기업 GACC 등록 필수\n2. 위생증명서 (Health Certificate) - 수출국 정부기관 발급\n3. 라벨 (중문) - 중문 식품라벨 규정 준수 (GB 7718 기준: 품명, 원재료, 유통기한, 원산지, 수입상 정보)\n4. Commercial Invoice, Packing List, B/L 또는 AWB - 통관 기본 서류\n\nGACC 미등록 기업의 식품은 중국 통관이 불가합니다. 등록 유효기간은 5년이며, 만료 전 갱신 필요.",
+    "source": "중국 GACC 제248호령 / 식품안전법",
+    "required_documents": [
+      "GACC 해외생산기업 등록번호 [사전 등록, 5년 갱신]",
+      "위생증명서 (Health Certificate)",
+      "중문 라벨",
+      "Commercial Invoice",
+      "Packing List",
+      "B/L 또는 AWB"
+    ],
+    "reason": "중국 GACC 규정에 따른 식품 수입 필수 서류"
+  }
+]

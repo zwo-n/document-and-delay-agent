@@ -221,7 +221,7 @@ public class KnowledgeBaseRegulationTextProvider implements RegulationTextProvid
                     m.containsKey("errorScore") ? ((Number) m.get("errorScore")).intValue() : 0
             )).collect(Collectors.toList());
         } catch (Exception e) {
-            log.debug("규정 검증 응답 파싱 실패: {}", response);
+            log.warn("규정 검증 응답 파싱 실패 (원본 응답): {}", response);
             return Collections.emptyList();
         }
     }
