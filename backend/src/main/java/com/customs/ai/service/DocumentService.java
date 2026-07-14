@@ -454,11 +454,18 @@ public class DocumentService {
 
         List<String> regulationList = new ArrayList<>(regulationTexts.values());
 
-        // 생성된 서류의 내용을 규정과 비교 검증
+        // 생성된 서류 또는 업로드된 서류의 내용을 규정과 비교 검증
         for (ProjectDocument doc : documents) {
-            if (doc.getGeneratedS3Key() == null || GENERAL.equals(doc.getDocumentType())) continue;
+            if (GENERAL.equals(doc.getDocumentType())) continue;
 
-            String content = getGeneratedContent(doc);
+            // 서류 내용 결정: 생성된 서류 → ocrResult(업로드 서류) 순으로 확인
+            String content = null;
+            if (doc.getGeneratedS3Key() != null) {
+                content = getGeneratedContent(doc);
+            }
+            if ((content == null || content.isBlank()) && doc.getOcrResult() != null) {
+                content = doc.getOcrResult();
+            }
             if (content == null || content.isBlank()) continue;
 
             List<RegulationTextProvider.ContentValidationResult> results =

@@ -100,13 +100,10 @@ public class KnowledgeBaseRegulationTextProvider implements RegulationTextProvid
         // RetrieveAndGenerate로 규정 검색 + 서류 검증을 한 번에 수행
         String query = String.format(
                 "아래 %s 서류 내용을 관련 수출입 규정에 따라 검증해주세요. " +
-                "규정 위반 사항이 있으면 JSON 배열로 반환하세요. " +
-                "이슈가 없으면 빈 배열 []을 반환하세요.\n\n" +
-                "=== 서류 내용 ===\n%s\n\n" +
-                "=== 출력 형식 ===\n" +
-                "[{\"severity\": \"high|medium|low\", \"issueType\": \"오류유형\", " +
-                "\"message\": \"문제 설명\", \"regulationReference\": \"근거 규정 원문\", " +
-                "\"suggestion\": \"수정 제안\", \"errorScore\": 0}]",
+                "반드시 한국어로 답변하세요. " +
+                "규정 위반 사항이 있으면 번호를 매겨서 각 이슈를 설명해주세요. " +
+                "이슈가 없으면 '이슈가 없습니다'라고만 답변하세요.\n\n" +
+                "=== 서류 내용 ===\n%s",
                 documentType, documentContent);
 
         RagResult result = retrieveAndGenerate(query);
@@ -114,6 +111,8 @@ public class KnowledgeBaseRegulationTextProvider implements RegulationTextProvid
         if (result.answer().isBlank()) {
             return Collections.emptyList();
         }
+
+        log.info("  검증 응답 원문: {}", result.answer());
 
         // 응답 파싱 + 출처 텍스트를 regulationReference에 보강
         List<ContentValidationResult> issues = parseValidationResponse(result.answer());
@@ -207,23 +206,83 @@ public class KnowledgeBaseRegulationTextProvider implements RegulationTextProvid
     private List<ContentValidationResult> parseValidationResponse(String response) {
         try {
             String json = response;
-            if (json.contains("[")) {
+
+            // JSON 배열이 있으면 JSON 파싱 시도
+            if (json.contains("[{")) {
                 json = json.substring(json.indexOf("["));
                 json = json.substring(0, json.lastIndexOf("]") + 1);
+
+                if (!json.trim().equals("[]")) {
+                    List<Map<String, Object>> parsed = objectMapper.readValue(json, new TypeReference<>() {});
+                    return parsed.stream().map(m -> new ContentValidationResult(
+                            (String) m.getOrDefault("severity", "medium"),
+                            (String) m.getOrDefault("issueType", "unknown"),
+                            (String) m.getOrDefault("message", ""),
+                            (String) m.getOrDefault("regulationReference", ""),
+                            (String) m.getOrDefault("suggestion", ""),
+                            m.containsKey("errorScore") ? ((Number) m.get("errorScore")).intValue() : 0
+                    )).collect(Collectors.toList());
+                }
+                return Collections.emptyList();
             }
-            List<Map<String, Object>> parsed = objectMapper.readValue(json, new TypeReference<>() {});
-            return parsed.stream().map(m -> new ContentValidationResult(
-                    (String) m.getOrDefault("severity", "medium"),
-                    (String) m.getOrDefault("issueType", "unknown"),
-                    (String) m.getOrDefault("message", ""),
-                    (String) m.getOrDefault("regulationReference", ""),
-                    (String) m.getOrDefault("suggestion", ""),
-                    m.containsKey("errorScore") ? ((Number) m.get("errorScore")).intValue() : 0
-            )).collect(Collectors.toList());
+
+            // JSON이 없으면 자연어 응답에서 이슈 추출 시도
+            return parseNaturalLanguageIssues(response);
         } catch (Exception e) {
-            log.warn("규정 검증 응답 파싱 실패 (원본 응답): {}", response);
+            // JSON 파싱 실패 시 자연어 파싱으로 폴백
+            return parseNaturalLanguageIssues(response);
+        }
+    }
+
+    /**
+     * KB가 자연어로 응답한 경우 번호 패턴(1. 2. 3.)으로 이슈를 추출한다.
+     */
+    private List<ContentValidationResult> parseNaturalLanguageIssues(String response) {
+        if (response == null || response.isBlank()) return Collections.emptyList();
+
+        // "no issues", "이슈 없음" 패턴 감지
+        String lower = response.toLowerCase();
+        if ((lower.contains("no issues") || lower.contains("no apparent issues")
+                || lower.contains("발견되지 않았습니다") || lower.contains("위반 사항이 없"))
+                && !lower.contains("1.")) {
             return Collections.emptyList();
         }
+
+        // 번호 패턴으로 이슈 분리: "1. ...", "2. ...", "3. ..."
+        List<ContentValidationResult> issues = new ArrayList<>();
+        String[] parts = response.split("(?=\\d+\\.)");
+
+        for (String part : parts) {
+            part = part.trim();
+            if (part.isEmpty() || !Character.isDigit(part.charAt(0))) continue;
+
+            // "1. 내용" 에서 번호 제거
+            String content = part.replaceFirst("^\\d+\\.\\s*", "").trim();
+            if (content.length() < 10) continue; // 너무 짧으면 무시
+
+            // Regulation Reference 추출 시도
+            String regRef = "";
+            if (content.contains("Regulation Reference:")) {
+                int idx = content.indexOf("Regulation Reference:");
+                regRef = content.substring(idx + "Regulation Reference:".length()).trim();
+                regRef = regRef.replaceAll("[()\\[\\]]", "").trim();
+                content = content.substring(0, idx).trim();
+            }
+
+            issues.add(new ContentValidationResult(
+                    "high",
+                    "regulation_violation",
+                    content,
+                    regRef,
+                    "",
+                    30
+            ));
+        }
+
+        if (!issues.isEmpty()) {
+            log.info("  자연어 응답에서 이슈 {}건 추출", issues.size());
+        }
+        return issues;
     }
 
     private record RagResult(String answer, List<String> citations) {}
