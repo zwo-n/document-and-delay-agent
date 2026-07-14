@@ -1,0 +1,20 @@
+[
+  {
+    "country": "미국",
+    "item_category": "식품",
+    "hs_code_prefix": "2106",
+    "title": "미국 FDA 식품 수입 규정 - 필수 서류 및 요건",
+    "content": "미국으로 식품 수출 시 FDA 규정을 준수해야 합니다.\n1. 시설등록 (Food Facility Registration, FFR) - FDA에 식품 제조/가공/포장/보관 시설 등록 (2년마다 갱신)\n2. Prior Notice (사전통보) - 미국 도착 전 FDA에 식품 수입 사전 통보 (해상 8시간, 항공 4시간 전)\n3. 성분표 - 식품 원재료 및 첨가물 목록\n4. 라벨 (영문) - FDA 영양표시(Nutrition Facts), 알레르기 표시, 성분표시 규정 준수\n5. Commercial Invoice, Packing List, B/L 또는 AWB - 통관 기본 서류\n\nFFR 미등록 시설의 식품은 미국 입항 시 자동 억류(detention) 대상입니다.\nPrior Notice 미제출 시 입항 거부됩니다.",
+    "source": "미국 FDA Bioterrorism Act / FD&C Act / FSMA",
+    "required_documents": [
+      "시설등록 확인서 (FFR) [사전 등록, 2년 갱신]",
+      "Prior Notice 확인서 [건별 제출]",
+      "성분표",
+      "영문 라벨",
+      "Commercial Invoice",
+      "Packing List",
+      "B/L 또는 AWB"
+    ],
+    "reason": "미국 FDA 규정에 따른 식품 수입 필수 서류"
+  }
+]

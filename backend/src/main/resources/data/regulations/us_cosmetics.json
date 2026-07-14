@@ -1,0 +1,20 @@
+[
+  {
+    "country": "미국",
+    "item_category": "화장품",
+    "hs_code_prefix": "3304",
+    "title": "미국 FDA 화장품 수입 규정 - MoCRA 기반 필수 서류",
+    "content": "미국으로 화장품 수출 시 FDA MoCRA(Modernization of Cosmetics Regulation Act, 2022) 규정을 준수해야 합니다.\n1. 시설등록 (Facility Registration) - MoCRA에 따라 FDA에 제조/가공 시설 등록 필수\n2. 제품리스팅 (Product Listing) - 미국 내 유통되는 모든 화장품 제품 정보 FDA 등록\n3. 전성분표 (Full Ingredient List) - INCI명 기반 전체 성분 목록\n4. 라벨 (영문) - FDA 라벨링 규정 준수 (성분, 경고문, 내용량, 제조사 정보)\n5. Commercial Invoice, Packing List, B/L 또는 AWB - 통관 기본 서류\n\nMoCRA 시행(2023.12) 이후 시설등록과 제품리스팅이 의무화되었으며, 미등록 시 수입 거부(Import Alert) 대상이 될 수 있습니다.",
+    "source": "미국 FDA MoCRA / FD&C Act",
+    "required_documents": [
+      "시설등록 확인서 (MoCRA) [사전 등록 1회]",
+      "제품리스팅 확인서 [사전 등록 1회]",
+      "전성분표 (INCI)",
+      "영문 라벨",
+      "Commercial Invoice",
+      "Packing List",
+      "B/L 또는 AWB"
+    ],
+    "reason": "미국 FDA MoCRA 규정에 따른 화장품 수입 필수 서류"
+  }
+]
