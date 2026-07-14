@@ -1,6 +1,7 @@
 package com.customs.ai.tool;
 
 import com.customs.ai.dto.agent.GeneratedDocumentDto;
+import com.customs.ai.dto.agent.ValidationIssueDto;
 import com.customs.ai.model.ProjectDocument;
 import com.customs.ai.repository.DocumentRepository;
 import com.customs.ai.service.S3StorageService;
@@ -12,7 +13,11 @@ import org.springframework.stereotype.Component;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Document Agent Tool: 저장.
@@ -113,6 +118,61 @@ public class StorageTool {
     /** 원본 파일을 S3(original/)에 업로드한다. */
     public String uploadOriginal(String projectId, String fileName, byte[] content, String contentType) {
         return s3StorageService.uploadOriginal(projectId + "_" + fileName, content, contentType);
+    }
+
+    /**
+     * ValidationTool/ConsistencyValidationTool이 만든 {@link ValidationIssueDto}(camelCase, severity 소문자)를
+     * {@link ProjectDocument#getValidationResult()}가 기존에 쓰던 형식(snake_case, severity 대문자,
+     * resolved 플래그 포함)으로 변환해 저장하는 어댑터.
+     *
+     * <p>이 변환이 없으면 {@code RiskPredictionService}/{@code ReportService}가
+     * {@code issue.get("issue_type")}, {@code issue.get("severity")=="HIGH"} 같은 키로
+     * 파싱하다가 조용히 실패해서(키 불일치로 null 취급) 위험도 계산과 보고서 생성이
+     * Document Agent가 만든 이슈를 하나도 반영하지 못하게 된다. 새 저장 방식을 만드는 게 아니라
+     * 기존 저장 형식에 새 데이터 소스를 맞춰 끼워넣는 역할이다.
+     */
+    public void saveValidationResult(String projectId, String documentType, List<ValidationIssueDto> issues) {
+        String type = (documentType != null && !documentType.isBlank()) ? documentType : ProjectDocument.GENERAL_DOCUMENT_TYPE;
+        Optional<ProjectDocument> existing = documentRepository.findByProjectIdAndDocumentType(projectId, type);
+        String now = LocalDateTime.now().format(TS);
+
+        ProjectDocument doc = existing.orElseGet(() -> ProjectDocument.builder()
+                .projectId(projectId)
+                .documentType(type)
+                .required(true)
+                .source("AI")
+                .createdAt(now)
+                .build());
+
+        List<Map<String, Object>> legacyFormat = issues.stream()
+                .map(this::toLegacyIssueFormat)
+                .collect(Collectors.toList());
+
+        try {
+            doc.setValidationResult(objectMapper.writeValueAsString(legacyFormat));
+        } catch (Exception e) {
+            log.warn("[StorageTool] 검증 결과 직렬화 실패 (projectId={}, documentType={}): {}", projectId, type, e.getMessage());
+            doc.setValidationResult("[]");
+        }
+        doc.setStatus("VALIDATED");
+        doc.setUpdatedAt(now);
+        documentRepository.save(doc);
+
+        log.info("[StorageTool] 검증 결과 저장 완료: projectId={}, documentType={}, 이슈 {}건", projectId, type, issues.size());
+    }
+
+    private Map<String, Object> toLegacyIssueFormat(ValidationIssueDto issue) {
+        Map<String, Object> legacy = new LinkedHashMap<>();
+        legacy.put("severity", issue.getSeverity() != null ? issue.getSeverity().toUpperCase() : "MEDIUM");
+        legacy.put("issue_type", issue.getIssueType());
+        legacy.put("message", issue.getMessage());
+        legacy.put("evidence", issue.getRegulationReference());
+        legacy.put("suggestion", issue.getSuggestion());
+        legacy.put("auto_fixable", issue.isAutoFixable());
+        legacy.put("resolved", false);
+        legacy.put("field", issue.getField());
+        legacy.put("document_type", issue.getDocumentType());
+        return legacy;
     }
 
     private String slug(String type) {

@@ -6,6 +6,7 @@ import com.customs.ai.model.Project;
 import com.customs.ai.model.ProjectDocument;
 import com.customs.ai.repository.DocumentRepository;
 import com.customs.ai.repository.ProjectRepository;
+import com.customs.ai.service.S3StorageService;
 import com.customs.ai.tool.*;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -55,6 +56,7 @@ public class DocumentAgentOrchestrator {
     private final StorageTool storageTool;
     private final ProjectRepository projectRepository;
     private final DocumentRepository documentRepository;
+    private final S3StorageService s3StorageService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public DocumentAgentOrchestrator(BedrockConverseClient bedrockClient,
@@ -65,7 +67,8 @@ public class DocumentAgentOrchestrator {
                                       ConsistencyValidationTool consistencyValidationTool,
                                       StorageTool storageTool,
                                       ProjectRepository projectRepository,
-                                      DocumentRepository documentRepository) {
+                                      DocumentRepository documentRepository,
+                                      S3StorageService s3StorageService) {
         this.bedrockClient = bedrockClient;
         this.knowledgeSearchTool = knowledgeSearchTool;
         this.generateDocumentTool = generateDocumentTool;
@@ -75,6 +78,7 @@ public class DocumentAgentOrchestrator {
         this.storageTool = storageTool;
         this.projectRepository = projectRepository;
         this.documentRepository = documentRepository;
+        this.s3StorageService = s3StorageService;
     }
 
     /**
@@ -219,9 +223,9 @@ public class DocumentAgentOrchestrator {
                     generatedDocument = generateDocumentTool.generate(docType, exportContext, knowledgeRefs);
                 }
                 case VALIDATION -> {
-                    String content = resolveValidationContent(ocrOrDocumentContent, generatedDocument);
                     String docType = request.getDocumentType() != null ? request.getDocumentType()
                             : (generatedDocument != null ? generatedDocument.getDocumentType() : "GENERAL");
+                    String content = resolveValidationContent(ocrOrDocumentContent, generatedDocument, project, docType);
                     List<ValidationIssueDto> issues = validationTool.validate(docType, content, knowledgeRefs);
                     allIssues.addAll(issues);
                 }
@@ -256,6 +260,7 @@ public class DocumentAgentOrchestrator {
 
         return AgentResponse.builder()
                 .summary(buildSummary(tools, generatedDocument, allIssues, crossValidation))
+                .toolsExecuted(tools.stream().map(Enum::name).collect(Collectors.toList()))
                 .documentType(request.getDocumentType() != null ? request.getDocumentType()
                         : (generatedDocument != null ? generatedDocument.getDocumentType() : null))
                 .errors(errors)
@@ -308,13 +313,53 @@ public class DocumentAgentOrchestrator {
         return context;
     }
 
-    private String resolveValidationContent(String ocrContent, GeneratedDocumentDto generatedDocument) {
+    /**
+     * 검증할 내용을 결정한다. 이번 요청에서 방금 OCR/생성한 내용이 있으면 그걸 우선 쓰고,
+     * 없으면(예: "이전에 만든 Invoice 검토해줘"처럼 파일 첨부 없이 기존 문서를 재검토하는 요청)
+     * DynamoDB에 이미 저장된 문서를 찾아 S3에서 실제 내용을 읽어온다.
+     * (이 폴백이 없으면 재검토 요청은 항상 "검증 대상 내용이 비어있음"으로 조용히 실패한다.)
+     */
+    private String resolveValidationContent(String ocrContent, GeneratedDocumentDto generatedDocument,
+                                             Project project, String documentType) {
         if (ocrContent != null && !ocrContent.isBlank()) return ocrContent;
-        if (generatedDocument != null) return generatedDocument.getMarkdown();
+        if (generatedDocument != null && generatedDocument.getMarkdown() != null) return generatedDocument.getMarkdown();
+        if (project != null && documentType != null) {
+            String stored = loadStoredDocumentContent(project.getProjectId(), documentType);
+            if (stored != null && !stored.isBlank()) return stored;
+        }
         return "";
     }
 
-    /** Cross Document Validation 대상 문서들의 내용을 프로젝트에서 모아온다. */
+    /** DynamoDB에 저장된 문서 row를 찾아, OCR 결과가 있으면 그걸, 없으면 S3에 저장된 생성 문서를 읽어온다. */
+    private String loadStoredDocumentContent(String projectId, String documentType) {
+        return documentRepository.findByProjectIdAndDocumentType(projectId, documentType)
+                .map(doc -> {
+                    if (doc.getOcrResult() != null && !doc.getOcrResult().isBlank()) {
+                        return doc.getOcrResult();
+                    }
+                    if (doc.getGeneratedS3Key() != null) {
+                        return downloadGeneratedContent(doc.getGeneratedS3Key());
+                    }
+                    return null;
+                })
+                .orElse(null);
+    }
+
+    /** generated/ S3 key의 JSON({"json":..,"markdown":..})에서 markdown을 꺼낸다. 실패 시 원문 그대로 반환. */
+    private String downloadGeneratedContent(String s3Key) {
+        try {
+            byte[] bytes = s3StorageService.download(s3Key);
+            String raw = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+            Map<String, Object> parsed = objectMapper.readValue(raw, new TypeReference<>() {});
+            Object markdown = parsed.get("markdown");
+            return markdown != null ? markdown.toString() : raw;
+        } catch (Exception e) {
+            log.warn("[DocumentAgent] S3 생성 문서 다운로드/파싱 실패 (key={}): {}", s3Key, e.getMessage());
+            return null;
+        }
+    }
+
+    /** Cross Document Validation 대상 문서들의 내용을 프로젝트에서 모아온다 (OCR 결과 또는 S3에 저장된 생성 문서). */
     private Map<String, String> resolveDocumentsForComparison(Project project, AgentRequest request) {
         Map<String, String> contents = new LinkedHashMap<>();
         if (project == null) return contents;
@@ -326,9 +371,9 @@ public class DocumentAgentOrchestrator {
             if (targetTypes != null && !targetTypes.isEmpty() && !targetTypes.contains(doc.getDocumentType())) {
                 continue;
             }
-            String content = doc.getOcrResult() != null ? doc.getOcrResult()
-                    : (doc.getGeneratedS3Key() != null ? "(generated:" + doc.getGeneratedS3Key() + ")" : null);
-            if (content != null) {
+            String content = doc.getOcrResult() != null && !doc.getOcrResult().isBlank() ? doc.getOcrResult()
+                    : (doc.getGeneratedS3Key() != null ? downloadGeneratedContent(doc.getGeneratedS3Key()) : null);
+            if (content != null && !content.isBlank()) {
                 contents.put(doc.getDocumentType(), content);
             }
         }

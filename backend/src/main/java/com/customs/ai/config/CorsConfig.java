@@ -14,7 +14,9 @@ public class CorsConfig {
             @Override
             public void addCorsMappings(CorsRegistry registry) {
                 registry.addMapping("/**")
-                        .allowedOrigins("http://localhost:3000")
+                        // http://localhost:3002: frontend-agent (신규, Step1~4 워크플로우 전용 UI).
+                        // 기존 frontend(3000)는 그대로 유지.
+                        .allowedOrigins("http://localhost:3000", "http://localhost:3002")
                         .allowedMethods("*")
                         .allowedHeaders("*")
                         .allowCredentials(true);

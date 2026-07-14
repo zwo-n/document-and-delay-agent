@@ -21,6 +21,10 @@ public class AgentResponse {
     /** 이번 요청에서 Agent가 수행한 작업 요약 (사람이 읽기 위한 한 줄~여러 줄 설명) */
     private String summary;
 
+    /** Agent가 이번 요청에서 실제로 실행한 Tool 이름 목록 (실행 순서대로). 프론트 "상세 로그 보기" 패널용. */
+    @Builder.Default
+    private List<String> toolsExecuted = new ArrayList<>();
+
     /** 생성/검증 대상이 된 문서 종류 (예: "Commercial Invoice") */
     private String documentType;
 

@@ -103,6 +103,65 @@ export interface CustomsHistory {
   memo: string | null;
 }
 
+// === Document Agent (Bedrock Agentic RAG) ===
+
+/** Document Agent에 보내는 요청. message는 자유 형식 자연어. */
+export interface AgentRequest {
+  message: string;
+  projectId?: string;
+  country?: string;
+  item?: string;
+  hsCode?: string;
+  documentType?: string;
+  targetDocumentTypes?: string[];
+}
+
+export interface AgentValidationIssue {
+  severity: string; // high | medium | low
+  issueType: string;
+  documentType: string;
+  field: string;
+  message: string;
+  regulationReference: string;
+  suggestion: string;
+  autoFixable: boolean;
+}
+
+export interface AgentGeneratedDocument {
+  documentType: string;
+  json: Record<string, unknown>;
+  markdown: string;
+  projectId: string | null;
+  s3Key: string | null;
+  version: number | null;
+}
+
+export interface AgentCrossValidationRow {
+  field: string;
+  valuesByDocument: Record<string, string>;
+  matched: boolean;
+  note: string;
+}
+
+export interface AgentCrossValidation {
+  comparedDocuments: string[];
+  rows: AgentCrossValidationRow[];
+  hasMismatch: boolean;
+}
+
+/** Document Agent 표준 응답 형식. Agent가 어떤 Tool을 선택했든 항상 이 형태로 온다. */
+export interface AgentResponse {
+  summary: string;
+  toolsExecuted: string[];
+  documentType: string | null;
+  errors: AgentValidationIssue[];
+  warnings: AgentValidationIssue[];
+  suggestions: string[];
+  generatedDocument: AgentGeneratedDocument | null;
+  crossValidation: AgentCrossValidation | null;
+  references: string[];
+}
+
 export interface ExportCaseCreateData {
   title: string;
   export_country: string;
