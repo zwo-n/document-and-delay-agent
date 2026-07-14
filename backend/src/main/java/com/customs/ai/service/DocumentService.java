@@ -6,6 +6,7 @@ import com.customs.ai.provider.AIProvider;
 import com.customs.ai.provider.HsCodeDataProvider;
 import com.customs.ai.provider.HskRelatedLawsProvider;
 import com.customs.ai.provider.RegulationSearchProvider;
+import com.customs.ai.provider.RegulationTextProvider;
 import com.customs.ai.repository.DocumentRepository;
 import com.customs.ai.service.S3StorageService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -36,6 +37,7 @@ public class DocumentService {
     private final AIProvider aiProvider;
     private final HsCodeDataProvider hsCodeDataProvider;
     private final HskRelatedLawsProvider hskRelatedLawsProvider;
+    private final RegulationTextProvider regulationTextProvider;
     private final DocumentRepository documentRepository;
     private final S3StorageService s3StorageService;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -44,12 +46,14 @@ public class DocumentService {
                             AIProvider aiProvider,
                             HsCodeDataProvider hsCodeDataProvider,
                             HskRelatedLawsProvider hskRelatedLawsProvider,
+                            RegulationTextProvider regulationTextProvider,
                             DocumentRepository documentRepository,
                             S3StorageService s3StorageService) {
         this.searchProvider = searchProvider;
         this.aiProvider = aiProvider;
         this.hsCodeDataProvider = hsCodeDataProvider;
         this.hskRelatedLawsProvider = hskRelatedLawsProvider;
+        this.regulationTextProvider = regulationTextProvider;
         this.documentRepository = documentRepository;
         this.s3StorageService = s3StorageService;
     }
@@ -292,11 +296,15 @@ public class DocumentService {
         List<ProjectDocument> documents = documentRepository.findByProjectId(project.getProjectId());
         List<Map<String, Object>> crossDocIssues = validateCrossDocuments(documents);
 
+        // 규정 원문 기반 서류 내용 검증 (Knowledge Base 활성 시)
+        List<Map<String, Object>> contentIssues = validateDocumentContents(project, documents);
+
         String now = LocalDateTime.now().format(TS);
 
-        // GENERAL 문서에 케이스 레벨 이슈(기본정보/규제) + 교차검증 이슈 저장
+        // GENERAL 문서에 케이스 레벨 이슈 저장
         List<Map<String, Object>> allGeneralIssues = new ArrayList<>(generalIssues);
         allGeneralIssues.addAll(crossDocIssues);
+        allGeneralIssues.addAll(contentIssues);
 
         Optional<ProjectDocument> generalDocOpt = documentRepository.findByProjectIdAndDocumentType(
                 project.getProjectId(), GENERAL);
@@ -425,6 +433,51 @@ public class DocumentService {
         return issues;
     }
 
+    // ===== 규정 원문 기반 서류 내용 검증 (Knowledge Base 연동) =====
+
+    private List<Map<String, Object>> validateDocumentContents(Project project, List<ProjectDocument> documents) {
+        List<Map<String, Object>> issues = new ArrayList<>();
+
+        // Knowledge Base가 활성화되지 않으면 스킵
+        if (!regulationTextProvider.isAvailable()) {
+            return issues;
+        }
+
+        String hsCode = project.getHsCode();
+        if (isBlank(hsCode)) return issues;
+
+        // HS코드 기반으로 관련 규정 텍스트 검색
+        boolean isImport = !isKorea(project.getExportCountry());
+        Map<String, String> regulationTexts = regulationTextProvider.getRegulationTextsByHsCode(hsCode, isImport);
+
+        if (regulationTexts.isEmpty()) return issues;
+
+        List<String> regulationList = new ArrayList<>(regulationTexts.values());
+
+        // 생성된 서류의 내용을 규정과 비교 검증
+        for (ProjectDocument doc : documents) {
+            if (doc.getGeneratedS3Key() == null || GENERAL.equals(doc.getDocumentType())) continue;
+
+            String content = getGeneratedContent(doc);
+            if (content == null || content.isBlank()) continue;
+
+            List<RegulationTextProvider.ContentValidationResult> results =
+                    regulationTextProvider.validateDocumentContent(content, regulationList, doc.getDocumentType());
+
+            for (RegulationTextProvider.ContentValidationResult result : results) {
+                issues.add(createIssue(
+                        result.severity().toUpperCase(),
+                        "regulation_content_" + result.issueType(),
+                        String.format("[%s] %s", doc.getDocumentType(), result.message()),
+                        result.regulationReference(),
+                        result.suggestion(),
+                        false));
+            }
+        }
+
+        return issues;
+    }
+
     private List<Map<String, Object>> validateRegulations(Project p) {
         List<Map<String, Object>> issues = new ArrayList<>();
         List<String> cosmeticKeywords = List.of("cosmetic", "cream", "lotion", "화장품", "크림", "로션", "serum", "moisturizer");
@@ -517,7 +570,7 @@ public class DocumentService {
             return issues;
         }
 
-        // 기존 AI 추천 필요서류 확인
+        // 현재 등록된 서류 목록 확인 (Documents 테이블 수정 없이 읽기만)
         List<ProjectDocument> existingDocs = documentRepository.findByProjectId(project.getProjectId());
         Set<String> availableDocTypes = new java.util.HashSet<>();
         for (ProjectDocument doc : existingDocs) {
@@ -525,29 +578,9 @@ public class DocumentService {
             if (doc.getFileName() != null) availableDocTypes.add(doc.getFileName().toLowerCase());
         }
 
-        String now = LocalDateTime.now().format(TS);
-
         for (HskRelatedLawsProvider.RequiredDocumentResult docResult : requiredDocs) {
             for (String reqDoc : docResult.requiredDocuments()) {
-                // Documents 테이블에 필요서류 등록
-                String docType = reqDoc.replaceAll("[\\s·()]", "_");
-                Optional<ProjectDocument> existing = documentRepository.findByProjectIdAndDocumentType(
-                        project.getProjectId(), docType);
-                if (existing.isEmpty()) {
-                    ProjectDocument rd = ProjectDocument.builder()
-                            .projectId(project.getProjectId())
-                            .documentType(docType)
-                            .required(true)
-                            .reason(String.format("관련법령: %s (%s)", docResult.lawName(), docResult.description()))
-                            .regulationReference(String.format("세관장확인물품 지정고시, 담당기관: %s", docResult.authority()))
-                            .source("AI")
-                            .createdAt(now)
-                            .updatedAt(now)
-                            .build();
-                    documentRepository.save(rd);
-                }
-
-                // 서류 존재 여부 체크
+                // 서류 존재 여부 체크만 수행 (Documents 테이블에 등록하지 않음)
                 boolean found = availableDocTypes.stream()
                         .anyMatch(available -> matchesDocument(available, reqDoc));
 
