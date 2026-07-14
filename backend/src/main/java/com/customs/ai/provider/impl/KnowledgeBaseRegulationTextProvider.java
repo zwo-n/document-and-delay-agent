@@ -13,12 +13,7 @@ import org.springframework.stereotype.Component;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.bedrockagentruntime.BedrockAgentRuntimeClient;
-import software.amazon.awssdk.services.bedrockagentruntime.model.KnowledgeBaseQuery;
-import software.amazon.awssdk.services.bedrockagentruntime.model.KnowledgeBaseRetrievalConfiguration;
-import software.amazon.awssdk.services.bedrockagentruntime.model.KnowledgeBaseVectorSearchConfiguration;
-import software.amazon.awssdk.services.bedrockagentruntime.model.RetrieveRequest;
-import software.amazon.awssdk.services.bedrockagentruntime.model.RetrieveResponse;
-import software.amazon.awssdk.services.bedrockagentruntime.model.KnowledgeBaseRetrievalResult;
+import software.amazon.awssdk.services.bedrockagentruntime.model.*;
 
 import jakarta.annotation.PostConstruct;
 import java.util.*;
@@ -26,8 +21,8 @@ import java.util.stream.Collectors;
 
 /**
  * Bedrock Knowledge Base 기반 규정 텍스트 제공자.
- * S3 knowledge-base/ 폴더의 규정 PDF/TXT를 KB가 인덱싱하고,
- * 이 Provider가 Retrieve API로 관련 규정을 검색하여 서류 검증에 사용.
+ * RetrieveAndGenerate API를 사용하여 검색+생성을 한 번에 처리.
+ * 응답에 규정 원문 출처(citation)가 자동 포함됨.
  */
 @Component
 @ConditionalOnProperty(name = "regulation.provider", havingValue = "kb")
@@ -45,6 +40,9 @@ public class KnowledgeBaseRegulationTextProvider implements RegulationTextProvid
     @Value("${aws.bedrock.region:ap-northeast-2}")
     private String region;
 
+    @Value("${aws.bedrock.model-id:anthropic.claude-3-haiku-20240307-v1:0}")
+    private String modelId;
+
     private BedrockAgentRuntimeClient agentRuntimeClient;
 
     public KnowledgeBaseRegulationTextProvider(AIProvider aiProvider,
@@ -59,18 +57,18 @@ public class KnowledgeBaseRegulationTextProvider implements RegulationTextProvid
                 .region(Region.of(region))
                 .credentialsProvider(DefaultCredentialsProvider.create())
                 .build();
-        log.info("Knowledge Base 규정 텍스트 제공자 초기화 완료 (KB ID: {})", knowledgeBaseId);
+        log.info("Knowledge Base 규정 텍스트 제공자 초기화 완료 (KB ID: {}, Model: {})", knowledgeBaseId, modelId);
     }
 
     @Override
     public Optional<String> getRegulationText(String lawName) {
         if (lawName == null || lawName.isBlank()) return Optional.empty();
 
-        String query = lawName + " 관련 규정 조항 및 요건";
-        List<String> results = retrieveFromKB(query, 3);
+        String query = lawName + " 관련 규정 조항 및 요건을 알려주세요.";
+        RagResult result = retrieveAndGenerate(query);
 
-        if (results.isEmpty()) return Optional.empty();
-        return Optional.of(String.join("\n\n---\n\n", results));
+        if (result.answer().isBlank()) return Optional.empty();
+        return Optional.of(result.answer());
     }
 
     @Override
@@ -85,40 +83,58 @@ public class KnowledgeBaseRegulationTextProvider implements RegulationTextProvid
 
     @Override
     public Optional<String> getFieldValidationRule(String category, String fieldName) {
-        String query = category + " " + fieldName + " 기재 규칙 요건";
-        List<String> results = retrieveFromKB(query, 2);
-        if (results.isEmpty()) return Optional.empty();
-        return Optional.of(String.join("\n\n", results));
+        String query = category + "에서 " + fieldName + " 항목의 기재 규칙과 요건을 알려주세요.";
+        RagResult result = retrieveAndGenerate(query);
+        if (result.answer().isBlank()) return Optional.empty();
+        return Optional.of(result.answer());
     }
 
     @Override
     public List<ContentValidationResult> validateDocumentContent(
             String documentContent, List<String> regulationTexts, String documentType) {
 
-        if (documentContent == null || documentContent.isBlank() || regulationTexts.isEmpty()) {
+        if (documentContent == null || documentContent.isBlank()) {
             return Collections.emptyList();
         }
 
-        String regulationContext = String.join("\n\n---\n\n", regulationTexts);
+        // RetrieveAndGenerate로 규정 검색 + 서류 검증을 한 번에 수행
+        String query = String.format(
+                "아래 %s 서류 내용을 관련 수출입 규정에 따라 검증해주세요. " +
+                "규정 위반 사항이 있으면 JSON 배열로 반환하세요. " +
+                "이슈가 없으면 빈 배열 []을 반환하세요.\n\n" +
+                "=== 서류 내용 ===\n%s\n\n" +
+                "=== 출력 형식 ===\n" +
+                "[{\"severity\": \"high|medium|low\", \"issueType\": \"오류유형\", " +
+                "\"message\": \"문제 설명\", \"regulationReference\": \"근거 규정 원문\", " +
+                "\"suggestion\": \"수정 제안\", \"errorScore\": 0}]",
+                documentType, documentContent);
 
-        String prompt = String.format("""
-                당신은 수출입 서류 검증 전문가입니다.
-                아래 규정 원문을 기반으로, 제출된 서류의 내용이 규정에 적합한지 검증하세요.
+        RagResult result = retrieveAndGenerate(query);
 
-                === 규정 원문 ===
-                %s
+        if (result.answer().isBlank()) {
+            return Collections.emptyList();
+        }
 
-                === 검증 대상 서류 (%s) ===
-                %s
+        // 응답 파싱 + 출처 텍스트를 regulationReference에 보강
+        List<ContentValidationResult> issues = parseValidationResponse(result.answer());
 
-                === 출력 형식 (JSON 배열만 반환) ===
-                이슈가 없으면 빈 배열 [] 을 반환하세요.
-                이슈가 있으면:
-                [{"severity": "high|medium|low", "issueType": "필드명_오류유형", "message": "문제 설명", "regulationReference": "근거 규정", "suggestion": "수정 제안", "errorScore": 0}]
-                """, regulationContext, documentType, documentContent);
+        // 출처가 있으면 각 이슈의 regulationReference에 추가
+        if (!result.citations().isEmpty() && !issues.isEmpty()) {
+            String citationText = result.citations().stream()
+                    .limit(2)
+                    .collect(Collectors.joining(" | "));
 
-        String response = aiProvider.invoke(prompt);
-        return parseValidationResponse(response);
+            issues = issues.stream().map(issue -> new ContentValidationResult(
+                    issue.severity(),
+                    issue.issueType(),
+                    issue.message(),
+                    issue.regulationReference().isBlank() ? citationText : issue.regulationReference(),
+                    issue.suggestion(),
+                    issue.errorScore()
+            )).collect(Collectors.toList());
+        }
+
+        return issues;
     }
 
     @Override
@@ -128,43 +144,66 @@ public class KnowledgeBaseRegulationTextProvider implements RegulationTextProvid
 
     // ===== 내부 =====
 
-    private List<String> retrieveFromKB(String query, int maxResults) {
+    private RagResult retrieveAndGenerate(String query) {
         try {
-            RetrieveRequest request = RetrieveRequest.builder()
-                    .knowledgeBaseId(knowledgeBaseId)
-                    .retrievalQuery(KnowledgeBaseQuery.builder().text(query).build())
-                    .retrievalConfiguration(KnowledgeBaseRetrievalConfiguration.builder()
-                            .vectorSearchConfiguration(KnowledgeBaseVectorSearchConfiguration.builder()
-                                    .numberOfResults(maxResults)
-                                    .build())
-                            .build())
+            // 모델 ARN 구성
+            String modelArn = String.format("arn:aws:bedrock:%s::foundation-model/%s", region, modelId);
+
+            // KB 설정
+            KnowledgeBaseRetrieveAndGenerateConfiguration kbConfig =
+                    KnowledgeBaseRetrieveAndGenerateConfiguration.builder()
+                            .knowledgeBaseId(knowledgeBaseId)
+                            .modelArn(modelArn)
+                            .build();
+
+            RetrieveAndGenerateConfiguration ragConfig = RetrieveAndGenerateConfiguration.builder()
+                    .type(RetrieveAndGenerateType.KNOWLEDGE_BASE)
+                    .knowledgeBaseConfiguration(kbConfig)
                     .build();
 
-            RetrieveResponse response = agentRuntimeClient.retrieve(request);
+            // 요청 빌드
+            RetrieveAndGenerateRequest.Builder requestBuilder = RetrieveAndGenerateRequest.builder()
+                    .input(RetrieveAndGenerateInput.builder().text(query).build())
+                    .retrieveAndGenerateConfiguration(ragConfig);
 
-            List<String> results = response.retrievalResults().stream()
-                    .map(KnowledgeBaseRetrievalResult::content)
-                    .filter(Objects::nonNull)
-                    .map(c -> c.text())
-                    .filter(t -> t != null && !t.isBlank())
-                    .collect(Collectors.toList());
+            RetrieveAndGenerateResponse response = agentRuntimeClient.retrieveAndGenerate(requestBuilder.build());
 
-            log.info("=== KB 검색 결과 (query: '{}') → {}건 반환 ===", query, results.size());
-            for (int i = 0; i < results.size(); i++) {
-                String preview = results.get(i).length() > 200
-                        ? results.get(i).substring(0, 200) + "..."
-                        : results.get(i);
-                log.info("  [KB 결과 {}] {}", i + 1, preview);
+            // 응답 텍스트
+            String answer = response.output().text();
+
+            // 출처(citations) 추출
+            List<String> citations = new ArrayList<>();
+            if (response.citations() != null) {
+                for (Citation citation : response.citations()) {
+                    if (citation.retrievedReferences() != null) {
+                        for (RetrievedReference ref : citation.retrievedReferences()) {
+                            if (ref.content() != null && ref.content().text() != null) {
+                                String refText = ref.content().text();
+                                if (refText.length() > 150) {
+                                    refText = refText.substring(0, 150) + "...";
+                                }
+                                citations.add(refText);
+                            }
+                        }
+                    }
+                }
             }
 
-            return results;
+            log.info("=== RetrieveAndGenerate 결과 (query: '{}') ===", 
+                    query.length() > 80 ? query.substring(0, 80) + "..." : query);
+            log.info("  응답 길이: {}자, 출처: {}건", answer.length(), citations.size());
+            for (int i = 0; i < Math.min(citations.size(), 3); i++) {
+                log.info("  [출처 {}] {}", i + 1, citations.get(i));
+            }
+
+            return new RagResult(answer, citations);
         } catch (Exception e) {
-            log.warn("Knowledge Base 검색 실패 (query: {}): {}", query, e.getMessage());
-            return Collections.emptyList();
+            log.warn("RetrieveAndGenerate 실패 (query: {}): {}", 
+                    query.length() > 50 ? query.substring(0, 50) + "..." : query, e.getMessage());
+            return new RagResult("", Collections.emptyList());
         }
     }
 
-    @SuppressWarnings("unchecked")
     private List<ContentValidationResult> parseValidationResponse(String response) {
         try {
             String json = response;
@@ -186,4 +225,6 @@ public class KnowledgeBaseRegulationTextProvider implements RegulationTextProvid
             return Collections.emptyList();
         }
     }
+
+    private record RagResult(String answer, List<String> citations) {}
 }

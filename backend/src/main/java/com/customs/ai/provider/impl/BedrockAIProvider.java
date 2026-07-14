@@ -35,6 +35,12 @@ public class BedrockAIProvider implements AIProvider {
     @Value("${aws.bedrock.model-id:anthropic.claude-3-5-sonnet-20241022-v2:0}")
     private String modelId;
 
+    @Value("${aws.bedrock.guardrail-id:}")
+    private String guardrailId;
+
+    @Value("${aws.bedrock.guardrail-version:}")
+    private String guardrailVersion;
+
     private BedrockRuntimeClient client;
 
     @PostConstruct
@@ -179,6 +185,8 @@ public class BedrockAIProvider implements AIProvider {
                     .contentType("application/json")
                     .accept("application/json")
                     .body(SdkBytes.fromUtf8String(jsonBody))
+                    .guardrailIdentifier(guardrailId != null && !guardrailId.isBlank() ? guardrailId : null)
+                    .guardrailVersion(guardrailId != null && !guardrailId.isBlank() ? guardrailVersion : null)
                     .build();
 
             InvokeModelResponse response = client.invokeModel(request);

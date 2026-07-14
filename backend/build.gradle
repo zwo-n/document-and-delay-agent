@@ -16,7 +16,7 @@ repositories {
 }
 
 ext {
-    awsSdkVersion = '2.25.60'
+    awsSdkVersion = '2.29.0'
 }
 
 dependencies {
