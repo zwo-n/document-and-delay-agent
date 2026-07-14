@@ -38,7 +38,7 @@ import argparse
 import json
 import os
 import sys
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 import docx
 
@@ -47,6 +47,7 @@ import docx
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from document_fillers import FILLERS, REFERENCE_DOCX_FILENAMES  # noqa: E402
+from document_fillers._docx_utils import clear_placeholder_patterns, unique_cells  # noqa: E402
 
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

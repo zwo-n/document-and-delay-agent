@@ -13,7 +13,8 @@ text만 바꿔서는 치환이 되지 않으므로, 이 모듈은 문단의 "전
 
 from __future__ import annotations
 
-from typing import Any, Iterable, Iterator
+import re
+from typing import Any, Iterable, Iterator, List, Optional, Pattern
 
 
 def set_paragraph_text(paragraph, new_text: str) -> None:
@@ -88,6 +89,121 @@ def format_value(value: Any) -> str:
             return f"{int(value):,}"
         return f"{value:,}"
     return str(value)
+
+
+# 프로젝트 참고 문서들에서 공통적으로 쓰이는 미채움(unfilled) placeholder 패턴.
+# - "X"가 2개 이상 연속: 문자열 placeholder (예: XXXXXXXX-9-99-9-99-9의 X 부분)
+# - "9"가 3개 이상 연속: 숫자 placeholder (예: 999999). 실제 금액/수량 값에도
+#   "99"(2연속)는 흔히 등장할 수 있어(예: 199,900원) 오탐을 줄이기 위해
+#   숫자는 3연속 이상만 placeholder로 간주한다.
+# - YYYY/MM/DD, YY.MM.DD 류: 날짜 placeholder (구분자 '/', '-', '.' 모두 허용)
+DEFAULT_PLACEHOLDER_PATTERNS: List[str] = [
+    r"X{2,}",
+    r"9{3,}",
+    r"YYYY[/\-.]MM[/\-.]DD",
+    r"YY[/\-.]MM[/\-.]DD",
+]
+
+
+def _iter_tables_recursive(tables: Iterable) -> Iterator[Any]:
+    """표 안에 중첩된 표(nested table)까지 포함해 모든 표를 순회한다."""
+
+    for table in tables:
+        yield table
+        for cell in unique_cells(table):
+            if cell.tables:
+                yield from _iter_tables_recursive(cell.tables)
+
+
+def iter_all_paragraphs(doc) -> Iterator[Any]:
+    """문서 본문 문단 + 모든 표의 셀(중첩 표 포함) 문단을 모두 순회한다.
+
+    generate_document.py의 validate_generated_document() 등 문서 전체 텍스트를
+    검사해야 하는 다른 모듈에서도 재사용할 수 있도록 공개(public) 함수로 둔다.
+    """
+
+    for paragraph in doc.paragraphs:
+        yield paragraph
+
+    for table in _iter_tables_recursive(doc.tables):
+        for cell in unique_cells(table):
+            for paragraph in cell.paragraphs:
+                yield paragraph
+
+
+def scan_placeholder_patterns(
+    doc,
+    patterns: Optional[Iterable[str]] = None,
+) -> List[str]:
+    """문서 전체를 순회하며 placeholder 패턴에 매칭되는 문자열을 찾아 목록으로 반환한다
+    (문서는 수정하지 않는다, 읽기 전용 스캔).
+
+    Args:
+        doc: python-docx Document 인스턴스.
+        patterns: 매칭할 정규식 패턴(문자열) 목록. 생략하면
+            DEFAULT_PLACEHOLDER_PATTERNS를 사용한다.
+
+    Returns:
+        매칭된 placeholder 문자열 목록 (문서 내 등장 순서, 중복 포함).
+    """
+
+    compiled: List[Pattern[str]] = [re.compile(p) for p in (patterns or DEFAULT_PLACEHOLDER_PATTERNS)]
+    found: List[str] = []
+
+    for paragraph in _iter_all_paragraphs(doc):
+        text = paragraph.text
+        if not text:
+            continue
+        for pattern in compiled:
+            found.extend(match.group(0) for match in pattern.finditer(text))
+
+    return found
+
+
+def clear_placeholder_patterns(
+    doc,
+    patterns: Optional[Iterable[str]] = None,
+    replacement: str = "",
+) -> int:
+    """문서 전체(본문 문단 + 모든 표의 셀, 중첩 표 포함)를 순회하며, 값이 채워지지
+    않고 원본 그대로 남아있는 placeholder 패턴을 찾아 replacement로 치환한다.
+
+    simplified_export_declaration 등 일부 filler는 문서 내 일부 사본 페이지만
+    채우고 나머지는 원본 placeholder(XXXXXXXX, 999999, YYYY/MM/DD 등)를 그대로
+    남겨둔다. 이 함수는 그런 잔여 placeholder를 문서 생성 마지막 단계에서
+    일괄적으로 정리(빈 문자열 등으로 치환)하는 용도로 쓴다.
+
+    Args:
+        doc: python-docx Document 인스턴스 (in-place로 수정된다).
+        patterns: 매칭할 정규식 패턴(문자열) 목록. 생략하면
+            DEFAULT_PLACEHOLDER_PATTERNS(연속된 X, 연속된 9, YYYY/MM/DD류 날짜)를
+            사용한다.
+        replacement: 매칭된 placeholder를 대체할 문자열. 기본값은 빈 문자열("")로,
+            placeholder를 지워서 빈 칸으로 남긴다.
+
+    Returns:
+        치환이 실제로 일어난 총 횟수 (문단/셀 전체에 걸친 매칭 합계).
+    """
+
+    compiled: List[Pattern[str]] = [re.compile(p) for p in (patterns or DEFAULT_PLACEHOLDER_PATTERNS)]
+    total_replacements = 0
+
+    def _clean_paragraph(paragraph) -> None:
+        nonlocal total_replacements
+        text = paragraph.text
+        if not text:
+            return
+        new_text = text
+        for pattern in compiled:
+            new_text, n = pattern.subn(replacement, new_text)
+            total_replacements += n
+        if new_text != text:
+            set_paragraph_text(paragraph, new_text)
+
+    for paragraph in _iter_all_paragraphs(doc):
+        _clean_paragraph(paragraph)
+
+    return total_replacements
 
 
 def find_paragraph_indices(paragraphs: Iterable, *, contains_all: Iterable[str]) -> list:
