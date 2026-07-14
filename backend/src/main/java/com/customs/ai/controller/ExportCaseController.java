@@ -184,8 +184,14 @@ public class ExportCaseController {
         String contentType = file.getContentType() != null ? file.getContentType() : "";
         String fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "unknown";
 
-        // OCR은 S3 업로드 전 임시 식별자로 텍스트 추출 (Mock/Textract 모두 파일 경로 문자열만 참조)
-        String ocrText = ocrProvider.extractText(fileName, contentType);
+        // Bedrock Converse Provider일 경우 파일 바이트를 ThreadLocal로 전달
+        com.customs.ai.provider.impl.BedrockConverseOCRProvider.setFileBytes(content);
+        String ocrText;
+        try {
+            ocrText = ocrProvider.extractText(fileName, contentType);
+        } finally {
+            com.customs.ai.provider.impl.BedrockConverseOCRProvider.clearFileBytes();
+        }
 
         ProjectDocument doc = documentService.uploadOriginal(caseId, documentType, fileName, contentType, content, ocrText);
         return documentToMap(doc);

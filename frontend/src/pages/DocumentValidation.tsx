@@ -11,13 +11,14 @@ const SEVERITY_STYLE: Record<string, { label: string; color: string; bg: string 
 export default function DocumentValidation({ caseId }: { caseId: string }) {
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const [loading, setLoading] = useState(false);
+  const [validated, setValidated] = useState(false);
 
   useEffect(() => { loadIssues(); }, [caseId]);
   const loadIssues = async () => { try { const res = await getIssues(caseId); setIssues(res.data); } catch {} };
 
   const handleValidate = async () => {
     setLoading(true);
-    try { const res = await validateCase(caseId); setIssues(res.data); }
+    try { const res = await validateCase(caseId); setIssues(res.data); setValidated(true); }
     catch { alert('검토 실패'); }
     finally { setLoading(false); }
   };
@@ -32,6 +33,13 @@ export default function DocumentValidation({ caseId }: { caseId: string }) {
       <h3>서류 검토</h3>
       <p style={{ color: '#666', fontSize: 13, margin: '8px 0 16px' }}>필수 항목 누락, 서류 간 불일치, 국가별 규제 등을 자동 검토합니다.</p>
       <button onClick={handleValidate} disabled={loading} style={btn}>{loading ? '검토 중...' : '검토 실행'}</button>
+
+      {validated && issues.length === 0 && (
+        <div style={{ marginTop: 20, padding: 16, background: '#e8f5e9', borderRadius: 8, border: '1px solid #c8e6c9' }}>
+          <span style={{ color: '#2e7d32', fontWeight: 600 }}>검토 완료 - 발견된 이슈가 없습니다.</span>
+          <p style={{ color: '#555', fontSize: 13, margin: '8px 0 0' }}>서류가 규정에 적합하게 작성되었습니다.</p>
+        </div>
+      )}
 
       {issues.length > 0 && (
         <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 20 }}>

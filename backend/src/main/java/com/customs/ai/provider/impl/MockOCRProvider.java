@@ -1,6 +1,7 @@
 package com.customs.ai.provider.impl;
 
 import com.customs.ai.provider.OCRProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
@@ -9,9 +10,10 @@ import java.util.List;
 
 /**
  * Mock OCR Provider - 로컬 개발/데모용
- * 실제 배포 시 Amazon Textract Provider로 교체.
+ * 실제 배포 시 BedrockConverseOCRProvider로 교체.
  */
 @Component
+@ConditionalOnProperty(name = "ocr.provider", havingValue = "mock", matchIfMissing = true)
 public class MockOCRProvider implements OCRProvider {
 
     @Override
