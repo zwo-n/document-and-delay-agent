@@ -58,15 +58,22 @@ def unique_cells(table) -> Iterator[Any]:
 
     같은 셀을 중복 처리하지 않도록, 내부 XML 요소(tc) 기준으로 중복 제거한
     셀 목록을 순회한다.
+
+    주의: 중복 판별 키로 `id(cell._tc)`(메모리 주소)를 쓰면 안 된다. `row.cells`가
+    매번 새로운 _Cell 래퍼 객체를 생성하기 때문에, 이전 래퍼가 이 함수 실행 중
+    가비지 컬렉션되면 파이썬이 그 id를 다른 객체에 재사용할 수 있어 서로 다른
+    셀이 "이미 처리한 셀"로 잘못 판정될 수 있다 (실행마다 결과가 달라지는
+    비결정적 버그의 원인). 대신 `_tc` 엘리먼트 객체 자체를 set에 담아 강한
+    참조를 유지한 채 동일성(identity)으로 비교한다.
     """
 
     seen = set()
     for row in table.rows:
         for cell in row.cells:
-            tc_id = id(cell._tc)
-            if tc_id in seen:
+            tc = cell._tc
+            if tc in seen:
                 continue
-            seen.add(tc_id)
+            seen.add(tc)
             yield cell
 
 
@@ -150,7 +157,7 @@ def scan_placeholder_patterns(
     compiled: List[Pattern[str]] = [re.compile(p) for p in (patterns or DEFAULT_PLACEHOLDER_PATTERNS)]
     found: List[str] = []
 
-    for paragraph in _iter_all_paragraphs(doc):
+    for paragraph in iter_all_paragraphs(doc):
         text = paragraph.text
         if not text:
             continue
@@ -200,7 +207,7 @@ def clear_placeholder_patterns(
         if new_text != text:
             set_paragraph_text(paragraph, new_text)
 
-    for paragraph in _iter_all_paragraphs(doc):
+    for paragraph in iter_all_paragraphs(doc):
         _clean_paragraph(paragraph)
 
     return total_replacements
