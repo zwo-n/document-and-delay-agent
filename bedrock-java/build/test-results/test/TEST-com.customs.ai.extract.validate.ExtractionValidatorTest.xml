@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.customs.ai.extract.validate.ExtractionValidatorTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-07-14T08:57:56.988Z" hostname="gangjiwon-ui-MacBookAir.local" time="0.059">
+  <properties/>
+  <testcase name="nullDataReturnsAllRequiredFieldsAsMissing()" classname="com.customs.ai.extract.validate.ExtractionValidatorTest" time="0.009"/>
+  <testcase name="nestedArrayItemMissingFieldsUseIndexedPath()" classname="com.customs.ai.extract.validate.ExtractionValidatorTest" time="0.047"/>
+  <testcase name="missingRequiredTopLevelFieldsAreReported()" classname="com.customs.ai.extract.validate.ExtractionValidatorTest" time="0.001"/>
+  <testcase name="fullyPopulatedDataIsValid()" classname="com.customs.ai.extract.validate.ExtractionValidatorTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
