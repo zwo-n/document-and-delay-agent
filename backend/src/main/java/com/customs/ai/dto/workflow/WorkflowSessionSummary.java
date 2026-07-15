@@ -22,4 +22,7 @@ public class WorkflowSessionSummary {
 
     /** 최종 보고서가 이미 생성되어 있는지 (목록에서 "보고서 보기" 바로가기 표시용) */
     private boolean reportAvailable;
+
+    /** 통관 결과(실제 제출일/완료일 등)가 이미 기입되어 있는지. */
+    private boolean customsHistoryAvailable;
 }

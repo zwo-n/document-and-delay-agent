@@ -8,6 +8,7 @@ import com.customs.ai.dto.workflow.*;
 import com.customs.ai.model.Project;
 import com.customs.ai.model.ProjectDocument;
 import com.customs.ai.service.DocumentService;
+import com.customs.ai.service.HistoryService;
 import com.customs.ai.service.NotificationService;
 import com.customs.ai.service.ProjectService;
 import com.customs.ai.service.ReportService;
@@ -52,6 +53,7 @@ public class ExportWorkflowController {
     private final NotificationService notificationService;
     private final WorkflowSessionStore sessionStore;
     private final S3StorageService s3StorageService;
+    private final HistoryService historyService;
 
     public ExportWorkflowController(ProjectService projectService,
                                      DocumentService documentService,
@@ -60,7 +62,8 @@ public class ExportWorkflowController {
                                      ReportService reportService,
                                      NotificationService notificationService,
                                      WorkflowSessionStore sessionStore,
-                                     S3StorageService s3StorageService) {
+                                     S3StorageService s3StorageService,
+                                     HistoryService historyService) {
         this.projectService = projectService;
         this.documentService = documentService;
         this.workflowOrchestrator = workflowOrchestrator;
@@ -69,6 +72,7 @@ public class ExportWorkflowController {
         this.notificationService = notificationService;
         this.sessionStore = sessionStore;
         this.s3StorageService = s3StorageService;
+        this.historyService = historyService;
     }
 
     // === 첫 화면: 세션(수출 건) 목록 ===
@@ -87,6 +91,7 @@ public class ExportWorkflowController {
                         .status(p.getStatus())
                         .createdAt(p.getCreatedAt())
                         .reportAvailable(p.getReportPath() != null)
+                        .customsHistoryAvailable(hasCustomsHistory(p))
                         .build())
                 .toList();
     }
@@ -115,7 +120,13 @@ public class ExportWorkflowController {
                 .hasReviewedIssues(hasReviewedIssues)
                 .predictionAvailable(predictionOrchestrator.exists(sessionId))
                 .reportAvailable(p.getReportPath() != null)
+                .customsHistoryAvailable(hasCustomsHistory(p))
                 .build();
+    }
+
+    /** submitted_at/cleared_at/보완요청 중 하나라도 채워져 있으면 이미 통관 결과를 기입한 것으로 본다. */
+    private boolean hasCustomsHistory(Project p) {
+        return p.getSubmittedAt() != null || p.getClearedAt() != null || Boolean.TRUE.equals(p.getHasCorrectionRequest());
     }
 
     /** 저장된 문서/이슈로 검토 결과 화면을 다시 구성한다 (새로고침/재방문 시 Step2를 다시 실행하지 않고 조회만). */
@@ -183,7 +194,10 @@ public class ExportWorkflowController {
     /**
      * 생성/업로드된 문서 하나를 다운로드한다.
      * - 원본 파일이 있는(업로드한) 문서: S3 original/에 저장된 바이너리를 원래 파일명/타입 그대로 반환.
-     * - AI가 생성한 문서: 사람이 읽기 좋은 Markdown을 .md 파일로 반환 (JSON 원본도 필요하면
+     * - Python 문서 생성기(PythonDocumentGeneratorTool)가 만든 문서: generatedS3Key가
+     *   generated/docx/*.docx 또는 generated/pdf/*.pdf를 가리키므로, 그 바이너리를 그대로 반환한다.
+     * - LLM 자유생성(GenerateDocumentTool) 문서: generatedS3Key가 JSON(.json)을 가리키므로,
+     *   그 안의 markdown 필드를 꺼내 .md 파일로 반환한다 (JSON 원본도 필요하면
      *   추후 ?format=json 쿼리 파라미터로 확장 가능하나, 지금은 다운로드=검토용 텍스트로 충분하다고 판단).
      */
     @GetMapping("/{sessionId}/documents/{documentType}/download")
@@ -205,6 +219,19 @@ public class ExportWorkflowController {
         }
 
         if (doc.getGeneratedS3Key() != null) {
+            String key = doc.getGeneratedS3Key();
+            if (key.endsWith(".docx")) {
+                byte[] content = s3StorageService.download(key);
+                String fileName = safeFileName(documentType) + ".docx";
+                return buildDownloadResponse(content, fileName,
+                        MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.wordprocessingml.document"));
+            }
+            if (key.endsWith(".pdf")) {
+                byte[] content = s3StorageService.download(key);
+                String fileName = safeFileName(documentType) + ".pdf";
+                return buildDownloadResponse(content, fileName, MediaType.APPLICATION_PDF);
+            }
+
             String markdown = extractMarkdown(documentService.getGeneratedContent(doc));
             String fileName = safeFileName(documentType) + ".md";
             return buildDownloadResponse(markdown.getBytes(StandardCharsets.UTF_8), fileName,
@@ -313,6 +340,44 @@ public class ExportWorkflowController {
                 .finalDocuments(List.of())
                 .prediction(predictionOrchestrator.getExisting(sessionId))
                 .revisionHistory(session.getRevisionHistorySnapshot())
+                .build();
+    }
+
+    // === 통관 이력: 보고서 완료 후 실제 통관 결과를 기입 ===
+
+    @PostMapping("/{sessionId}/customs-history")
+    public CustomsHistoryResponse createCustomsHistory(@PathVariable String sessionId,
+                                                         @RequestBody CustomsHistoryRequest request) {
+        getProjectOrThrow(sessionId);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("submitted_at", request.getSubmittedAt());
+        data.put("cleared_at", request.getClearedAt());
+        data.put("actual_duration_days", request.getActualDurationDays());
+        data.put("has_correction_request", request.isHasCorrectionRequest());
+        data.put("correction_reason", request.getCorrectionReason());
+        data.put("rejected", request.isRejected());
+        data.put("memo", request.getMemo());
+
+        Project updated = historyService.recordOutcome(sessionId, data)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "세션을 찾을 수 없습니다: " + sessionId));
+        return toCustomsHistoryResponse(updated);
+    }
+
+    @GetMapping("/{sessionId}/customs-history")
+    public CustomsHistoryResponse getCustomsHistory(@PathVariable String sessionId) {
+        getProjectOrThrow(sessionId);
+        return historyService.getOutcome(sessionId).map(this::toCustomsHistoryResponse).orElse(null);
+    }
+
+    private CustomsHistoryResponse toCustomsHistoryResponse(Project p) {
+        return CustomsHistoryResponse.builder()
+                .submittedAt(p.getSubmittedAt())
+                .clearedAt(p.getClearedAt())
+                .actualDurationDays(p.getActualDurationDays())
+                .hasCorrectionRequest(Boolean.TRUE.equals(p.getHasCorrectionRequest()))
+                .correctionReason(p.getCorrectionReason())
+                .rejected(Boolean.TRUE.equals(p.getRejected()))
+                .memo(p.getMemo())
                 .build();
     }
 

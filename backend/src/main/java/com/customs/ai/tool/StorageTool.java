@@ -121,6 +121,48 @@ public class StorageTool {
     }
 
     /**
+     * PythonDocumentGeneratorTool이 만든 .docx(+ 있으면 .pdf)를 S3(generated/docx/, generated/pdf/)에
+     * 업로드하고 DynamoDB에 저장한다. LLM 생성 경로(saveGeneratedDocument)와 저장 위치를 prefix로만
+     * 구분하고 DynamoDB 스키마는 그대로 재사용한다 (generatedS3Key에는 다운로드 시 우선 제공할 파일,
+     * 즉 PDF가 있으면 PDF 키, 없으면 docx 키를 저장한다).
+     */
+    public GeneratedDocumentDto saveGeneratedFile(String projectId, GeneratedDocumentDto document,
+                                                   byte[] docxBytes, byte[] pdfBytesOrNull) {
+        String baseFileName = projectId + "_" + slug(document.getDocumentType());
+        String docxKey = s3StorageService.uploadGeneratedDocx(baseFileName + ".docx", docxBytes);
+        String pdfKey = pdfBytesOrNull != null ? s3StorageService.uploadGeneratedPdf(baseFileName + ".pdf", pdfBytesOrNull) : null;
+        String primaryKey = pdfKey != null ? pdfKey : docxKey;
+
+        Optional<ProjectDocument> existing = documentRepository.findByProjectIdAndDocumentType(
+                projectId, document.getDocumentType());
+        String now = LocalDateTime.now().format(TS);
+
+        ProjectDocument doc = existing.orElseGet(() -> ProjectDocument.builder()
+                .projectId(projectId)
+                .documentType(document.getDocumentType())
+                .required(true)
+                .source("AI")
+                .createdAt(now)
+                .build());
+
+        doc.setGeneratedS3Key(primaryKey);
+        doc.setStatus("GENERATED");
+        doc.setVersion((doc.getVersion() != null ? doc.getVersion() : 0) + 1);
+        doc.setUpdatedAt(now);
+        documentRepository.save(doc);
+
+        log.info("[StorageTool] Python 생성 문서 저장 완료: projectId={}, documentType={}, docxKey={}, pdfKey={}",
+                projectId, document.getDocumentType(), docxKey, pdfKey);
+
+        document.setProjectId(projectId);
+        document.setDocxS3Key(docxKey);
+        document.setPdfS3Key(pdfKey);
+        document.setS3Key(primaryKey);
+        document.setVersion(doc.getVersion());
+        return document;
+    }
+
+    /**
      * ValidationTool/ConsistencyValidationTool이 만든 {@link ValidationIssueDto}(camelCase, severity 소문자)를
      * {@link ProjectDocument#getValidationResult()}가 기존에 쓰던 형식(snake_case, severity 대문자,
      * resolved 플래그 포함)으로 변환해 저장하는 어댑터.

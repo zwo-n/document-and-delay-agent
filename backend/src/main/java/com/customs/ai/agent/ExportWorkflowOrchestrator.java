@@ -47,6 +47,8 @@ public class ExportWorkflowOrchestrator {
     private final ConsistencyValidationTool consistencyValidationTool;
     private final StorageTool storageTool;
     private final S3StorageService s3StorageService;
+    private final PythonDocumentGeneratorTool pythonGeneratorTool;
+    private final DocxToPdfConverter docxToPdfConverter;
     private final WorkflowSessionStore sessionStore;
     private final AgentEventPublisher events;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -61,6 +63,8 @@ public class ExportWorkflowOrchestrator {
                                        ConsistencyValidationTool consistencyValidationTool,
                                        StorageTool storageTool,
                                        S3StorageService s3StorageService,
+                                       PythonDocumentGeneratorTool pythonGeneratorTool,
+                                       DocxToPdfConverter docxToPdfConverter,
                                        WorkflowSessionStore sessionStore,
                                        AgentEventPublisher events) {
         this.projectRepository = projectRepository;
@@ -73,6 +77,8 @@ public class ExportWorkflowOrchestrator {
         this.consistencyValidationTool = consistencyValidationTool;
         this.storageTool = storageTool;
         this.s3StorageService = s3StorageService;
+        this.pythonGeneratorTool = pythonGeneratorTool;
+        this.docxToPdfConverter = docxToPdfConverter;
         this.sessionStore = sessionStore;
         this.events = events;
     }
@@ -92,7 +98,7 @@ public class ExportWorkflowOrchestrator {
 
             List<ProjectDocument> allDocs = documentService.getDocuments(sessionId);
             List<ValidationIssueDto> allIssues = runFullReview(sessionId, project, allDocs);
-            CrossValidationDto crossValidation = runConsistencyCheck(sessionId, allDocs);
+            CrossValidationDto crossValidation = runConsistencyCheck(sessionId, project, allDocs);
 
             events.taskCompleted(sessionId, "Document Agent 실행", "검토가 완료되었습니다.");
             session.setCurrentStep(WorkflowSession.Step.AWAITING_DECISION);
@@ -140,9 +146,15 @@ public class ExportWorkflowOrchestrator {
                 }
             }
 
+            // 재검토 화면에서 "부족한 정보"를 텍스트 입력 대신 서류 업로드로 보완한 경우
+            // (부족한 정보 입력 패널의 파일 업로드 버튼), 그 파일은 OCR이 아직 안 된 상태로
+            // 저장돼 있다. Step2 최초 실행과 동일한 OCR 단계를 여기서도 한 번 더 돌려서,
+            // 새로 올라온 파일의 텍스트를 추출하고 그 결과를 검증 단계에 반영한다.
+            runOcrOnUploadedDocuments(sessionId, project);
+
             List<ProjectDocument> allDocs = documentService.getDocuments(sessionId);
             List<ValidationIssueDto> allIssues = runFullReview(sessionId, project, allDocs);
-            CrossValidationDto crossValidation = runConsistencyCheck(sessionId, allDocs);
+            CrossValidationDto crossValidation = runConsistencyCheck(sessionId, project, allDocs);
 
             events.taskCompleted(sessionId, "재검토", "재검토가 완료되었습니다.");
             session.setCurrentStep(WorkflowSession.Step.AWAITING_DECISION);
@@ -210,15 +222,11 @@ public class ExportWorkflowOrchestrator {
         List<GeneratedDocumentDto> generated = new ArrayList<>();
         for (ProjectDocument doc : missing) {
             String docType = doc.getDocumentType();
-            events.toolStarted(sessionId, ToolName.GENERATE_DOCUMENT.name(), docType, String.format("'%s' 자동 생성 중", docType));
             try {
-                List<String> refs = knowledgeSearchTool.searchForGeneration(
-                        project.getCountry(), project.getItem(), project.getHsCode(), docType);
-                Map<String, Object> context = buildExportContext(project);
-                GeneratedDocumentDto dto = generateDocumentTool.generate(docType, context, refs);
-                dto = storageTool.saveGeneratedDocument(sessionId, dto);
+                GeneratedDocumentDto dto = pythonGeneratorTool.supports(docType)
+                        ? generateViaPython(sessionId, project, docType)
+                        : generateViaLlm(sessionId, project, docType);
                 generated.add(dto);
-                events.toolCompleted(sessionId, ToolName.GENERATE_DOCUMENT.name(), docType, String.format("'%s' 생성 완료", docType));
             } catch (Exception e) {
                 log.warn("[ExportWorkflowOrchestrator] 누락 서류 생성 실패 (documentType={}): {}", docType, e.getMessage());
                 events.warning(sessionId, String.format("'%s' 자동 생성에 실패했습니다: %s", docType, e.getMessage()));
@@ -227,9 +235,77 @@ public class ExportWorkflowOrchestrator {
         return generated;
     }
 
-    /** 9, 11, 12. 생성 문서 + 업로드 문서 전체 검토 (규정 기반 검토 + 수정 제안 포함). */
+    /**
+     * 팀원이 만든 Python 문서 생성기(bedrock/generate_document.py)로 실제 서식(.docx)에 값을 채워
+     * 문서를 만든다. PythonDocumentGeneratorTool.FILLERS에 등록된 문서 타입만 이 경로를 탄다
+     * (현재는 "간이수출신고서" 1종). 못 채운 필드는 required=true 이슈로 만들어 반환한다.
+     */
+    private GeneratedDocumentDto generateViaPython(String sessionId, Project project, String docType) throws Exception {
+        events.toolStarted(sessionId, "PYTHON_GENERATE_DOCUMENT", docType,
+                String.format("'%s' 실제 서식 문서 생성 중 (Python)", docType));
+
+        Map<String, Object> context = buildExportContext(project);
+        PythonDocumentGeneratorTool.PythonGenerationResult result = pythonGeneratorTool.generate(docType, context);
+
+        if (!result.requiredFieldIssues().isEmpty()) {
+            storageTool.saveValidationResult(sessionId, docType, result.requiredFieldIssues());
+            events.warning(sessionId, String.format("'%s' 문서에 사용자 입력이 필요한 필수 항목 %d건이 있습니다.",
+                    docType, result.requiredFieldIssues().size()));
+        }
+
+        byte[] docxBytes = java.nio.file.Files.readAllBytes(result.localDocxPath());
+        byte[] pdfBytes = docxToPdfConverter.convertToPdf(result.localDocxPath())
+                .map(path -> {
+                    try {
+                        return java.nio.file.Files.readAllBytes(path);
+                    } catch (java.io.IOException e) {
+                        return null;
+                    }
+                }).orElse(null);
+
+        GeneratedDocumentDto dto = storageTool.saveGeneratedFile(sessionId, result.document(), docxBytes, pdfBytes);
+        cleanupLocalFile(result.localDocxPath());
+
+        events.toolCompleted(sessionId, "PYTHON_GENERATE_DOCUMENT", docType,
+                String.format("'%s' 생성 완료 (PDF 변환: %s)", docType, pdfBytes != null ? "성공" : "건너뜀"));
+        return dto;
+    }
+
+    /** 기존 LLM 자유생성 경로 (Python filler가 없는 나머지 문서 타입에 대한 폴백). */
+    private GeneratedDocumentDto generateViaLlm(String sessionId, Project project, String docType) {
+        events.toolStarted(sessionId, ToolName.GENERATE_DOCUMENT.name(), docType, String.format("'%s' 자동 생성 중", docType));
+        List<String> refs = knowledgeSearchTool.searchForGeneration(
+                project.getExportCountry(), project.getCountry(), project.getItem(), project.getHsCode(), docType);
+        Map<String, Object> context = buildExportContext(project);
+        GeneratedDocumentDto dto = generateDocumentTool.generate(docType, context, refs);
+        dto = storageTool.saveGeneratedDocument(sessionId, dto);
+        events.toolCompleted(sessionId, ToolName.GENERATE_DOCUMENT.name(), docType, String.format("'%s' 생성 완료", docType));
+        return dto;
+    }
+
+    private void cleanupLocalFile(java.nio.file.Path path) {
+        try {
+            java.nio.file.Files.deleteIfExists(path);
+        } catch (java.io.IOException e) {
+            log.warn("[ExportWorkflowOrchestrator] 임시 파일 삭제 실패: {}", path);
+        }
+    }
+
+    /**
+     * 9, 11, 12. 생성 문서 + 업로드 문서 전체 검토 (규정 기반 검토 + 수정 제안 포함).
+     *
+     * <p>두 검증을 모두 실행해서 합친다:
+     * <ol>
+     *   <li>{@link ValidationTool#validateProject}: 팀원의 규칙+KB 기반 검증(HS Code 유효성,
+     *       세관장확인 법령상 필수서류, Cross-doc 수량/품목명 대조, KB 규정원문 대조).
+     *       규칙 기반이라 LLM 자유판단보다 정확도가 높아 우선 실행한다.</li>
+     *   <li>{@link ValidationTool#validate}(문서별 LLM 검증): 팀원 로직이 다루지 않는
+     *       자유형식 항목(라벨 조건, 국가별 제출조건 등)을 보완한다.</li>
+     * </ol>
+     */
     private List<ValidationIssueDto> runFullReview(String sessionId, Project project, List<ProjectDocument> allDocs) {
-        List<ValidationIssueDto> allIssues = new ArrayList<>();
+        List<ValidationIssueDto> allIssues = new ArrayList<>(runProjectLevelValidation(sessionId, project));
+
         List<ProjectDocument> reviewable = allDocs.stream()
                 .filter(d -> !ProjectDocument.GENERAL_DOCUMENT_TYPE.equals(d.getDocumentType()))
                 .collect(Collectors.toList());
@@ -244,7 +320,7 @@ public class ExportWorkflowOrchestrator {
                     String.format("'%s' 검토 중", doc.getDocumentType()));
             try {
                 List<String> refs = knowledgeSearchTool.searchForValidation(
-                        project.getCountry(), project.getItem(), project.getHsCode(), doc.getDocumentType());
+                        project.getExportCountry(), project.getCountry(), project.getItem(), project.getHsCode(), doc.getDocumentType());
                 List<ValidationIssueDto> issues = validationTool.validate(doc.getDocumentType(), content, refs);
                 storageTool.saveValidationResult(sessionId, doc.getDocumentType(), issues);
                 allIssues.addAll(issues);
@@ -266,29 +342,65 @@ public class ExportWorkflowOrchestrator {
         return allIssues;
     }
 
-    /** 10. 문서 간 일관성 검사 (HS Code/품목명/제조사/원산지/수량/금액). */
-    private CrossValidationDto runConsistencyCheck(String sessionId, List<ProjectDocument> allDocs) {
-        Map<String, String> contentsByType = new LinkedHashMap<>();
+    /**
+     * 팀원의 규칙+KB 기반 프로젝트 전체 검증을 실행한다. DocumentService.validate()는 내부적으로
+     * GENERAL 문서 타입에 결과를 저장하므로, StorageTool.saveValidationResult()를 별도로 부를
+     * 필요가 없다 (이미 저장 로직을 포함하고 있음).
+     */
+    private List<ValidationIssueDto> runProjectLevelValidation(String sessionId, Project project) {
+        events.toolStarted(sessionId, ToolName.VALIDATION.name(), "프로젝트 전체 규칙기반 검토",
+                "HS Code 유효성, 세관장확인 법령상 필수서류, 문서 간 대조, 규정 원문 검토를 수행합니다.");
+        try {
+            List<ValidationIssueDto> issues = validationTool.validateProject(project);
+            long highCount = issues.stream().filter(i -> "high".equalsIgnoreCase(i.getSeverity())).count();
+            events.toolCompleted(sessionId, ToolName.VALIDATION.name(), "프로젝트 전체 규칙기반 검토",
+                    String.format("이슈 %d건 발견 (높음 %d건)", issues.size(), highCount));
+            for (ValidationIssueDto issue : issues) {
+                if ("high".equalsIgnoreCase(issue.getSeverity())) {
+                    events.warning(sessionId, issue.getMessage());
+                }
+            }
+            return issues;
+        } catch (Exception e) {
+            log.warn("[ExportWorkflowOrchestrator] 프로젝트 전체 검증 실패: {}", e.getMessage());
+            events.warning(sessionId, "프로젝트 전체 규칙기반 검토 중 문제가 발생했습니다: " + e.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
+     * 10. 문서 간 일관성 검사 (HS Code/품목명/수량/총액/통화/원산지).
+     *
+     * <p>이전에는 문서 텍스트 전체를 LLM에게 넘겨 "문서끼리 서로 비교"하게 했는데, 서류 종류가
+     * 늘어나면(현재 최대 10종) 프롬프트가 Bedrock 모델의 입력 토큰 제한을 넘어 매번 실패하는
+     * 문제가 있었다. 대신 Step1에서 사용자가 실제로 입력한 값을 "정답지"로 두고, 각 문서의
+     * 구조화된 JSON 필드를 코드로 재귀 탐색해 정답과 대조한다 (LLM 호출 없음 -> 문서 개수와
+     * 무관하게 항상 동작하고, "어느 쪽이 틀렸는지"도 명확해진다).
+     */
+    private CrossValidationDto runConsistencyCheck(String sessionId, Project project, List<ProjectDocument> allDocs) {
+        Map<String, String> answerKey = buildAnswerKey(project);
+
+        Map<String, Map<String, Object>> documentJsonByType = new LinkedHashMap<>();
         for (ProjectDocument doc : allDocs) {
             if (ProjectDocument.GENERAL_DOCUMENT_TYPE.equals(doc.getDocumentType())) continue;
-            String content = resolveContent(doc);
-            if (content != null && !content.isBlank()) {
-                contentsByType.put(doc.getDocumentType(), content);
+            Map<String, Object> json = resolveJson(doc);
+            if (json != null && !json.isEmpty()) {
+                documentJsonByType.put(doc.getDocumentType(), json);
             }
         }
 
-        if (contentsByType.size() < 2) {
+        if (documentJsonByType.size() < 2) {
             events.info(sessionId, "비교할 문서가 2건 미만이라 문서 간 일관성 검사를 건너뜁니다.");
             return CrossValidationDto.builder()
-                    .comparedDocuments(new ArrayList<>(contentsByType.keySet()))
+                    .comparedDocuments(new ArrayList<>(documentJsonByType.keySet()))
                     .rows(List.of())
                     .hasMismatch(false)
                     .build();
         }
 
         events.toolStarted(sessionId, ToolName.CONSISTENCY_VALIDATION.name(), "문서 간 일관성 검사",
-                String.format("%s 문서 간 내용을 대조합니다.", contentsByType.keySet()));
-        CrossValidationDto result = consistencyValidationTool.compare(contentsByType);
+                String.format("입력한 정답값을 기준으로 %s 문서를 대조합니다.", documentJsonByType.keySet()));
+        CrossValidationDto result = consistencyValidationTool.compareWithAnswerKey(answerKey, documentJsonByType);
         events.toolCompleted(sessionId, ToolName.CONSISTENCY_VALIDATION.name(), "문서 간 일관성 검사",
                 result.isHasMismatch() ? "불일치 항목이 발견되었습니다." : "모든 문서가 일치합니다.");
         if (result.isHasMismatch()) {
@@ -299,6 +411,41 @@ public class ExportWorkflowOrchestrator {
             }
         }
         return result;
+    }
+
+    /** Step1에서 실제로 입력받은 값들 중, 문서 간 대조에 의미가 있는 항목만 모아 "정답지"를 만든다. */
+    private Map<String, String> buildAnswerKey(Project project) {
+        Map<String, String> answerKey = new LinkedHashMap<>();
+        putIfPresent(answerKey, "HS Code", project.getHsCode());
+        putIfPresent(answerKey, "품목명", project.getItem());
+        putIfPresent(answerKey, "수량", project.getQuantity() != null ? String.valueOf(project.getQuantity()) : null);
+        putIfPresent(answerKey, "총액", project.getTotalPrice() != null ? String.valueOf(project.getTotalPrice()) : null);
+        putIfPresent(answerKey, "통화", project.getCurrency());
+        putIfPresent(answerKey, "원산지", project.getOriginCountry());
+        return answerKey;
+    }
+
+    private void putIfPresent(Map<String, String> map, String key, String value) {
+        if (value != null && !value.isBlank()) {
+            map.put(key, value);
+        }
+    }
+
+    /** 생성 문서의 원본 JSON(구조화된 필드)을 가져온다. 실패하면 null. */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> resolveJson(ProjectDocument doc) {
+        if (doc.getGeneratedS3Key() == null) return null;
+        // Python 경로(docx/pdf 바이너리)는 구조화된 JSON이 없으므로 대조 대상에서 제외한다.
+        if (doc.getGeneratedS3Key().endsWith(".docx") || doc.getGeneratedS3Key().endsWith(".pdf")) return null;
+        String raw = documentService.getGeneratedContent(doc);
+        if (raw == null) return null;
+        try {
+            Map<String, Object> parsed = objectMapper.readValue(raw, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+            Object json = parsed.get("json");
+            return json instanceof Map ? (Map<String, Object>) json : null;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     // ============================================================

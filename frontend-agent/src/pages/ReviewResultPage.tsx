@@ -3,6 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { getStoredReview, getDocumentDownloadUrl } from '../api/client';
 import type { ReviewResult, ValidationIssue, FieldEdit } from '../types';
 import IssueEditRow from '../components/IssueEditRow';
+import MissingInfoPanel from '../components/MissingInfoPanel';
+import { groupMissingFieldIssues } from '../utils/issueGrouping';
+import type { MissingFieldGroup } from '../utils/issueGrouping';
 
 export default function ReviewResultPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -47,6 +50,39 @@ export default function ReviewResultPage() {
 
   const pendingCount = Object.keys(pendingEdits).length;
 
+  // "부족한 정보 입력" 패널: 누락 계열 이슈를 개념 단위로 묶어서 한 번에 여러 (문서,필드)에 스테이징한다.
+  const [appliedGroupKeys, setAppliedGroupKeys] = useState<Set<string>>(new Set());
+  const missingGroups = useMemo(() => {
+    if (!result) return [];
+    return groupMissingFieldIssues([...result.errors, ...result.warnings]);
+  }, [result]);
+
+  const applyMissingGroup = (group: MissingFieldGroup, value: string) => {
+    setPendingEdits((prev) => {
+      const next = { ...prev };
+      for (const inst of group.instances) {
+        next[`${inst.documentType}#${inst.field}`] = { documentType: inst.documentType, field: inst.field, value };
+      }
+      return next;
+    });
+    setAppliedGroupKeys((prev) => new Set(prev).add(group.key));
+  };
+
+  const unapplyMissingGroup = (group: MissingFieldGroup) => {
+    setPendingEdits((prev) => {
+      const next = { ...prev };
+      for (const inst of group.instances) {
+        delete next[`${inst.documentType}#${inst.field}`];
+      }
+      return next;
+    });
+    setAppliedGroupKeys((prev) => {
+      const next = new Set(prev);
+      next.delete(group.key);
+      return next;
+    });
+  };
+
   // 서류별로 이슈를 묶어서, 그 서류 내용 바로 아래에 보여준다.
   // (early return보다 먼저 호출해야 React Hooks 규칙을 지킬 수 있어 최상단에 둔다.)
   const issuesByDocument = useMemo(() => {
@@ -78,6 +114,14 @@ export default function ReviewResultPage() {
     <div style={{ maxWidth: 960, margin: '0 auto', padding: 24 }}>
       <h2 style={{ marginBottom: 8 }}>Step 2 결과: 검토 결과</h2>
       <p style={{ color: '#555', marginBottom: 20 }}>{result.summary}</p>
+
+      <MissingInfoPanel
+        groups={missingGroups}
+        appliedKeys={appliedGroupKeys}
+        onApply={applyMissingGroup}
+        onUnapply={unapplyMissingGroup}
+        sessionId={sessionId}
+      />
 
       {result.newlyGeneratedDocuments.length > 0 && (
         <Section title={`자동 생성된 누락 서류 (${result.newlyGeneratedDocuments.length}건)`}>
@@ -134,6 +178,7 @@ export default function ReviewResultPage() {
                           pendingValue={pendingEdits[key]?.value}
                           onStage={(value) => stageEdit(doc.documentType, issue.field, value)}
                           onUnstage={() => unstageEdit(doc.documentType, issue.field)}
+                          sessionId={sessionId}
                         />
                       );
                     })}

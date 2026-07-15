@@ -35,4 +35,11 @@ public class ValidationIssueDto {
 
     /** 자동 수정 가능 여부 */
     private boolean autoFixable;
+
+    /**
+     * true면 사용자가 반드시 입력해야 하는 값이다 (예: Python 문서 생성기(generate_document.py)가
+     * 요구하는 필드인데 exportContext/LLM으로도 채우지 못한 경우). 프론트는 이 값이 true인 이슈를
+     * 일반 경고/제안과 구분해 "필수 입력" 배지로 표시해야 한다.
+     */
+    private boolean required;
 }

@@ -3,6 +3,8 @@ package com.customs.ai.tool;
 import com.customs.ai.agent.PromptTemplate;
 import com.customs.ai.aws.BedrockConverseClient;
 import com.customs.ai.dto.agent.ValidationIssueDto;
+import com.customs.ai.model.Project;
+import com.customs.ai.service.DocumentService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -15,13 +17,19 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Document Agent Tool: 단일 문서 검증.
+ * Document Agent Tool: 문서 검증.
  *
- * <p>{@link KnowledgeSearchTool}이 찾아온 규정/요건 자료를 근거로 서류 하나의
- * 내용을 검증한다. 요구사항에 명시된 11개 항목(필수 항목 누락, 규정 위반,
- * 잘못된 값, 국가별 제출 조건, 라벨 조건, 인증서 필요 여부, HS Code 조건,
- * 금지 성분 여부, 원산지 정보, 날짜 형식, 수량/단위 형식)을 모두 프롬프트에
- * 명시해 Bedrock이 빠짐없이 확인하도록 한다.
+ * <p>두 가지 검증 경로를 제공한다.
+ * <ul>
+ *   <li>{@link #validateProject}: 팀원이 만든 {@link DocumentService#validate(Project)} 기반.
+ *       HS Code 유효성(로컬 DB 12469건)+AI 품목매칭, 세관장확인 법령 기반 필수서류 체크,
+ *       Cross-document 수량/품목명 대조, Knowledge Base 규정 원문 검증까지 규칙+KB 조합으로
+ *       수행하므로 순수 LLM 판단보다 신뢰도가 높다. <b>기본으로 이 경로를 사용해야 한다.</b></li>
+ *   <li>{@link #validate}: 기존 LLM 자유검증 경로. {@link KnowledgeSearchTool}이 찾아온
+ *       규정/요건 자료를 근거로 서류 하나의 내용을 프롬프트 기반으로 검증한다.
+ *       팀원 로직이 다루지 않는 항목(라벨 조건, 국가별 제출조건 등 자유형식 규정 텍스트 대조)의
+ *       보완 용도로 계속 사용한다.</li>
+ * </ul>
  */
 @Component
 public class ValidationTool {
@@ -29,13 +37,43 @@ public class ValidationTool {
     private static final Logger log = LoggerFactory.getLogger(ValidationTool.class);
 
     private final BedrockConverseClient bedrockClient;
+    private final DocumentService documentService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public ValidationTool(BedrockConverseClient bedrockClient) {
+    public ValidationTool(BedrockConverseClient bedrockClient, DocumentService documentService) {
         this.bedrockClient = bedrockClient;
+        this.documentService = documentService;
     }
 
     /**
+     * 팀원의 규칙+KB 기반 검증 파이프라인({@link DocumentService#validate}) 을 그대로 실행하고,
+     * 결과(legacy snake_case Map)를 Document Agent의 {@link ValidationIssueDto}로 변환해 반환한다.
+     * 이 메서드는 문서 하나가 아니라 프로젝트(케이스) 전체를 검증한다 (팀원 로직의 특성).
+     */
+    public List<ValidationIssueDto> validateProject(Project project) {
+        List<Map<String, Object>> legacyIssues = documentService.validate(project);
+        log.info("[ValidationTool] validateProject: 프로젝트 '{}' 검증 완료, 이슈 {}건", project.getProjectId(), legacyIssues.size());
+        return legacyIssues.stream().map(this::fromLegacyIssue).toList();
+    }
+
+    /** DocumentService.validate()가 만드는 legacy 형식(severity 대문자, issue_type snake_case)을 ValidationIssueDto로 변환한다. */
+    private ValidationIssueDto fromLegacyIssue(Map<String, Object> legacy) {
+        return ValidationIssueDto.builder()
+                .severity(String.valueOf(legacy.getOrDefault("severity", "MEDIUM")).toLowerCase())
+                .issueType(String.valueOf(legacy.getOrDefault("issue_type", "unknown")))
+                .documentType(String.valueOf(legacy.getOrDefault("document_type", "GENERAL")))
+                .field("") // legacy 형식엔 필드명이 없고 evidence(근거 설명)만 있음
+                .message(String.valueOf(legacy.getOrDefault("message", "")))
+                .regulationReference(String.valueOf(legacy.getOrDefault("evidence", "")))
+                .suggestion(String.valueOf(legacy.getOrDefault("suggestion", "")))
+                .autoFixable(Boolean.TRUE.equals(legacy.get("auto_fixable")))
+                .required(false)
+                .build();
+    }
+
+    /**
+     * (기존 LLM 자유검증 경로, 유지) 팀원 로직이 다루지 않는 자유형식 규정 텍스트 대조가 필요할 때 사용.
+     *
      * @param documentType         검증 대상 서류 종류
      * @param documentContent      검증할 문서 내용 (생성된 JSON/Markdown 또는 OCR 텍스트)
      * @param knowledgeBaseContext KnowledgeSearchTool이 찾아온 근거 자료

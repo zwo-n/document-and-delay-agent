@@ -3,6 +3,7 @@ import type {
   WorkflowSession, WorkflowSessionCreateData, WorkflowDocument,
   ReviewResult, PredictionResult, FinalReport,
   WorkflowSessionSummary, WorkflowSessionDetail, FieldEdit,
+  CustomsHistory, CustomsHistoryInput,
 } from '../types';
 
 const API_BASE = (import.meta as any).env?.VITE_API_URL || 'http://localhost:8000/api';
@@ -71,3 +72,11 @@ export const generateFinalReport = (sessionId: string) =>
 
 export const getFinalReport = (sessionId: string) =>
   api.get<FinalReport>(`/workflow/sessions/${sessionId}/report`);
+
+// === 통관 이력: 보고서 완료 후 실제 통관 결과 기입 ===
+
+export const createCustomsHistory = (sessionId: string, data: CustomsHistoryInput) =>
+  api.post<CustomsHistory>(`/workflow/sessions/${sessionId}/customs-history`, data);
+
+export const getCustomsHistory = (sessionId: string) =>
+  api.get<CustomsHistory | null>(`/workflow/sessions/${sessionId}/customs-history`);

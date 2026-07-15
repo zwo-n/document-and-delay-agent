@@ -77,14 +77,28 @@ export default function SessionListPage() {
                   </td>
                   <td style={{ ...td, color: '#888', fontSize: 13 }}>{s.createdAt?.split('T')[0]}</td>
                   <td style={td}>
-                    {s.reportAvailable && (
-                      <span
-                        onClick={(e) => { e.stopPropagation(); navigate(`/sessions/${s.sessionId}/report`); }}
-                        style={{ fontSize: 12, color: '#1a237e', textDecoration: 'underline' }}
-                      >
-                        보고서 보기
-                      </span>
-                    )}
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                      {s.reportAvailable && (
+                        <span
+                          onClick={(e) => { e.stopPropagation(); navigate(`/sessions/${s.sessionId}/report`); }}
+                          style={{ fontSize: 12, color: '#1a237e', textDecoration: 'underline' }}
+                        >
+                          보고서 보기
+                        </span>
+                      )}
+                      {s.reportAvailable && (
+                        <span
+                          onClick={(e) => { e.stopPropagation(); navigate(`/sessions/${s.sessionId}/customs-history`); }}
+                          style={{
+                            fontSize: 12, padding: '3px 8px', borderRadius: 4, cursor: 'pointer',
+                            color: s.customsHistoryAvailable ? '#2e7d32' : '#1a237e',
+                            border: `1px solid ${s.customsHistoryAvailable ? '#2e7d32' : '#1a237e'}`,
+                          }}
+                        >
+                          {s.customsHistoryAvailable ? '통관 이력 보기' : '통관 이력 기입'}
+                        </span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );

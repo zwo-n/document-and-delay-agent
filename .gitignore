@@ -30,3 +30,6 @@ frontend-agent/dist/
 .vscode/
 .DS_Store
 .aws/
+
+# Vite
+frontend-agent/.vite/

@@ -54,6 +54,24 @@ public class S3StorageService {
         return key;
     }
 
+    /**
+     * generated/docx/ 폴더에 Python(python-docx) 문서 생성기가 만든 .docx 원본을 저장한다.
+     * LLM이 만든 JSON/Markdown 텍스트(uploadGenerated)와 파일 종류를 prefix로 구분해,
+     * DynamoDB 스키마 변경 없이 "이 문서가 텍스트인지 docx인지"를 S3 key 경로로 알 수 있게 한다.
+     */
+    public String uploadGeneratedDocx(String fileName, byte[] content) {
+        String key = generatedPrefix + "docx/" + fileName;
+        putObject(key, content, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        return key;
+    }
+
+    /** generated/pdf/ 폴더에 docx를 LibreOffice로 변환한 .pdf를 저장한다. */
+    public String uploadGeneratedPdf(String fileName, byte[] content) {
+        String key = generatedPrefix + "pdf/" + fileName;
+        putObject(key, content, "application/pdf");
+        return key;
+    }
+
     /** report/ 폴더에 최종 검토 보고서를 저장하고 S3 key를 반환한다. */
     public String uploadReport(String fileName, byte[] content, String contentType) {
         String key = reportPrefix + fileName;

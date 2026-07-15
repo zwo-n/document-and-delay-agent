@@ -8,6 +8,7 @@ import ReviewResultPage from './pages/ReviewResultPage';
 import RevisionDecisionPage from './pages/RevisionDecisionPage';
 import PredictionResultPage from './pages/PredictionResultPage';
 import FinalReportPage from './pages/FinalReportPage';
+import CustomsHistoryPage from './pages/CustomsHistoryPage';
 
 // 목록(/)에서는 진행 바를 보여주지 않는다. 실제 워크플로우에 들어갔을 때(/new, /sessions/*)만 표시.
 const STEP_BY_PATH: { match: RegExp; step: number }[] = [
@@ -49,6 +50,7 @@ function App() {
           <Route path="/sessions/:sessionId/decision" element={<RevisionDecisionPage />} />
           <Route path="/sessions/:sessionId/prediction" element={<PredictionResultPage />} />
           <Route path="/sessions/:sessionId/report" element={<FinalReportPage />} />
+          <Route path="/sessions/:sessionId/customs-history" element={<CustomsHistoryPage />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </div>

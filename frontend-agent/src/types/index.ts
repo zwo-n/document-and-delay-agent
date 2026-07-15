@@ -37,6 +37,7 @@ export interface WorkflowSessionSummary {
   status: string;
   createdAt: string;
   reportAvailable: boolean;
+  customsHistoryAvailable: boolean;
 }
 
 /** 세션 상세. "이어서 진행" 버튼을 어디로 보낼지 판단할 플래그들을 포함한다. */
@@ -57,6 +58,28 @@ export interface WorkflowSessionDetail {
   hasReviewedIssues: boolean;
   predictionAvailable: boolean;
   reportAvailable: boolean;
+  customsHistoryAvailable: boolean;
+}
+
+/** Step4 이후 실제 통관 결과 기입 (customs-history). */
+export interface CustomsHistory {
+  submittedAt: string | null;
+  clearedAt: string | null;
+  actualDurationDays: number | null;
+  hasCorrectionRequest: boolean;
+  correctionReason: string | null;
+  rejected: boolean;
+  memo: string | null;
+}
+
+export interface CustomsHistoryInput {
+  submittedAt?: string | null;
+  clearedAt?: string | null;
+  actualDurationDays?: number | null;
+  hasCorrectionRequest?: boolean;
+  correctionReason?: string | null;
+  rejected?: boolean;
+  memo?: string | null;
 }
 
 /** 이슈 목록의 "수정" 버튼에서 발생하는 필드 단위 수정 요청. */

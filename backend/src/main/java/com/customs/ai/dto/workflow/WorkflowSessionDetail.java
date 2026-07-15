@@ -31,4 +31,5 @@ public class WorkflowSessionDetail {
     private boolean hasReviewedIssues;
     private boolean predictionAvailable;
     private boolean reportAvailable;
+    private boolean customsHistoryAvailable;
 }

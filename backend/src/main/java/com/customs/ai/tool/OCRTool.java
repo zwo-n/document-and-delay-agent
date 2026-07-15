@@ -1,6 +1,7 @@
 package com.customs.ai.tool;
 
 import com.customs.ai.provider.OCRProvider;
+import com.customs.ai.provider.impl.BedrockConverseOCRProvider;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.slf4j.Logger;
@@ -21,8 +22,16 @@ import java.util.Set;
  *   <li>jpg/png/jpeg -&gt; OCR 사용</li>
  * </ul>
  *
- * <p>실제 OCR 수행은 {@link OCRProvider}(Mock 또는 Amazon Textract 구현체)에 위임한다.
- * 이 Tool의 책임은 "OCR이 필요한지 판단"과 "필요 없을 때 PDF에서 직접 텍스트를 뽑는 것"이다.
+ * <p>실제 OCR 수행은 {@link OCRProvider}(Mock 또는 팀원이 만든 Bedrock Converse
+ * 구현체 {@link BedrockConverseOCRProvider})에 위임한다. 이 Tool의 책임은
+ * "OCR이 필요한지 판단"과 "필요 없을 때 PDF에서 직접 텍스트를 뽑는 것"이다.
+ *
+ * <p><b>BedrockConverseOCRProvider 연동 프로토콜(중요)</b>: 이 구현체는 파일 바이트를
+ * 파라미터로 안 받고, 호출 전에 정적 메서드 {@code setFileBytes(byte[])}로 스레드로컬에
+ * 미리 등록해둔 값을 읽는 2단계 프로토콜을 쓴다. 이 등록을 빠뜨리면 바이트가 없어
+ * {@code "[No file content available]"}를 반환한다 (실제로 이 워크플로우에서 발생했던 버그).
+ * 웹 서버 스레드는 재사용되므로, 호출 후 반드시 {@code clearFileBytes()}로 정리해야
+ * 다음 요청이 이전 요청의 파일을 잘못 읽는 사고를 막을 수 있다.
  */
 @Component
 public class OCRTool {
@@ -63,13 +72,31 @@ public class OCRTool {
                 return new OcrResult(text, false, kind);
             }
             case IMAGE_PDF, IMAGE -> {
-                String text = ocrProvider.extractText(fileName, contentType != null ? contentType : "");
+                String text = callOcrProvider(fileName, contentType, content);
                 return new OcrResult(text, true, kind);
             }
             default -> {
                 // 알 수 없는 타입은 안전하게 OCR을 시도한다.
-                String text = ocrProvider.extractText(fileName, contentType != null ? contentType : "");
+                String text = callOcrProvider(fileName, contentType, content);
                 return new OcrResult(text, true, DocumentKind.UNKNOWN);
+            }
+        }
+    }
+
+    /**
+     * OCRProvider를 호출한다. 구현체가 {@link BedrockConverseOCRProvider}이면 호출 전에
+     * 파일 바이트를 등록하고, 호출 후(성공/실패 무관) 반드시 정리한다.
+     */
+    private String callOcrProvider(String fileName, String contentType, byte[] content) {
+        boolean needsFileBytes = ocrProvider instanceof BedrockConverseOCRProvider;
+        if (needsFileBytes) {
+            BedrockConverseOCRProvider.setFileBytes(content);
+        }
+        try {
+            return ocrProvider.extractText(fileName, contentType != null ? contentType : "");
+        } finally {
+            if (needsFileBytes) {
+                BedrockConverseOCRProvider.clearFileBytes();
             }
         }
     }
