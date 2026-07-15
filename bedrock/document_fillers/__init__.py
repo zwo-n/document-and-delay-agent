@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Callable, Dict
 
+from . import bill_of_lading as _bill_of_lading
 from . import domestic_manufacture_certificate as _domestic_manufacture_certificate
 from . import packing_list as _packing_list
 from . import price_declaration as _price_declaration
@@ -55,4 +56,5 @@ FILLERS: Dict[str, Callable] = {
     "packing_list": _packing_list.fill,
     "price_declaration": _price_declaration.fill,
     "domestic_manufacture_certificate": _domestic_manufacture_certificate.fill,
+    "bill_of_lading": _bill_of_lading.fill,
 }
