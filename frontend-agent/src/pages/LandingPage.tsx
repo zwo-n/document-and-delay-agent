@@ -4,6 +4,7 @@ import { listSessions, getSessionDetail } from '../api/client';
 import type { WorkflowSessionSummary } from '../types';
 import ActionCard from '../components/ActionCard';
 import SearchBar from '../components/SearchBar';
+import TemplateBrowseSection from '../components/TemplateBrowseSection';
 import { resolveResumePath } from '../utils/resolveResumePath';
 
 /** 검색창과 "문서 생성" 버튼의 가로 폭을 통일하기 위한 값. */
@@ -90,6 +91,8 @@ export default function LandingPage() {
           </div>
         )}
       </section>
+
+      <TemplateBrowseSection />
     </div>
   );
 }

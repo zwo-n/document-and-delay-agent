@@ -1,0 +1,168 @@
+{
+  "document_type": "선하증권 (Bill of Lading)",
+  "fields": [
+    {
+      "field_name": "Shipper/Exporter",
+      "field_key": "shipper_exporter",
+      "data_type": "string",
+      "description": "화물 발송인/수출자의 이름과 주소",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Consignee",
+      "field_key": "consignee",
+      "data_type": "string",
+      "description": "화물 수하인 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Notify Party",
+      "field_key": "notify_party",
+      "data_type": "string",
+      "description": "도착통지처 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "B/L No.",
+      "field_key": "bl_number",
+      "data_type": "string",
+      "description": "선하증권 번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Pre-Carrage by",
+      "field_key": "pre_carriage",
+      "data_type": "string",
+      "description": "사전 운송 방법",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Place of Receipt",
+      "field_key": "place_of_receipt",
+      "data_type": "string",
+      "description": "화물 수령지",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Ocean Vessel",
+      "field_key": "vessel_name",
+      "data_type": "string",
+      "description": "선박명",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Voyage No.",
+      "field_key": "voyage_number",
+      "data_type": "string",
+      "description": "항차 번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Flag",
+      "field_key": "vessel_flag",
+      "data_type": "string",
+      "description": "선박 국적",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Port of Loading",
+      "field_key": "loading_port",
+      "data_type": "string",
+      "description": "선적항",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Port of Discharge",
+      "field_key": "discharge_port",
+      "data_type": "string",
+      "description": "양하항",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Place of Delivery",
+      "field_key": "delivery_place",
+      "data_type": "string",
+      "description": "인도지",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Final Destination",
+      "field_key": "final_destination",
+      "data_type": "string",
+      "description": "최종 목적지",
+      "is_repeated": false
+    },
+    {
+      "field_name": "화물 상세",
+      "field_key": "cargo_details",
+      "data_type": "array",
+      "description": "컨테이너 및 화물 상세 정보",
+      "is_repeated": true,
+      "fields": [
+        {
+          "field_name": "Container No.",
+          "field_key": "container_number",
+          "data_type": "string",
+          "description": "컨테이너 번호",
+          "is_repeated": false
+        },
+        {
+          "field_name": "Seal No. Marks & No",
+          "field_key": "seal_number",
+          "data_type": "string",
+          "description": "봉인 번호 및 마크",
+          "is_repeated": false
+        },
+        {
+          "field_name": "No. & Kinds of Containers or Packages",
+          "field_key": "package_details",
+          "data_type": "string",
+          "description": "컨테이너/포장 수량 및 종류",
+          "is_repeated": false
+        },
+        {
+          "field_name": "Description of Goods",
+          "field_key": "goods_description",
+          "data_type": "string",
+          "description": "화물 설명",
+          "is_repeated": false
+        },
+        {
+          "field_name": "Gross Weight",
+          "field_key": "gross_weight",
+          "data_type": "string",
+          "description": "총중량",
+          "is_repeated": false
+        },
+        {
+          "field_name": "Measurement",
+          "field_key": "measurement",
+          "data_type": "string",
+          "description": "용적",
+          "is_repeated": false
+        }
+      ]
+    },
+    {
+      "field_name": "Freight and Charges",
+      "field_key": "freight_charges",
+      "data_type": "string",
+      "description": "운임 및 요금",
+      "is_repeated": false
+    },
+    {
+      "field_name": "Place and Date of Issue",
+      "field_key": "issue_details",
+      "data_type": "string",
+      "description": "발행 장소 및 일자",
+      "is_repeated": false
+    },
+    {
+      "field_name": "No. of original B/L",
+      "field_key": "original_bl_count",
+      "data_type": "string",
+      "description": "원본 선하증권 발행 매수",
+      "is_repeated": false
+    }
+  ]
+}
