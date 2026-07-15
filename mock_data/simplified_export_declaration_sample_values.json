@@ -1,0 +1,37 @@
+{
+  "declarant": "김수출",
+  "declaration_number": "12345-25-123456E",
+  "customs_division": "030-51",
+  "declaration_date": "2026/03/15",
+  "cs_type": "A",
+  "exporter": "주식회사 한국무역",
+  "clearance_code": "12345678-1-23-4-56-7",
+  "seller": "주식회사 한국무역",
+  "address": "서울특별시 강남구 테헤란로 123, 4층",
+  "representative": "박대표",
+  "postal_code": "06123",
+  "business_license": "123-45-67890",
+  "transaction_type": "11",
+  "payment_type": "TT",
+  "destination_country": "US",
+  "port_of_loading": "KRPUS",
+  "buyer": "Global Trading Co., Ltd.",
+  "items": [
+    {
+      "manufacturer": "주식회사 한국제조",
+      "drawback_applicant": "1",
+      "item_description": "무선 이어폰 (모델명: KE-100)",
+      "model_standard": "KE-100, 블루투스 5.3, 색상: 블랙",
+      "quantity": 500,
+      "unit_value": 25.5,
+      "value": 12750,
+      "hs_code": "8518.30-9000",
+      "net_weight": 45.2
+    }
+  ],
+  "total_weight": 52,
+  "total_package": 10,
+  "freight": 350000,
+  "purchase_order_no": "PO-2026-000123",
+  "shipping_no": "SHP-2026-KR-000987"
+}

@@ -16,10 +16,13 @@ venv/
 .env
 output/
 extracted/
+generated/
 
 # Node
 frontend/node_modules/
 frontend/dist/
+frontend-agent/node_modules/
+frontend-agent/dist/
 
 # IDE
 .idea/

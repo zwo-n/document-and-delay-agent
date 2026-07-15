@@ -16,7 +16,8 @@ repositories {
 }
 
 ext {
-    awsSdkVersion = '2.29.0'
+    // 2.28.x 이상부터 Bedrock Runtime Converse API(ConverseRequest/ConverseResponse)를 지원한다.
+    awsSdkVersion = '2.29.52'
 }
 
 dependencies {
@@ -29,6 +30,9 @@ dependencies {
     implementation "software.amazon.awssdk:sts:${awsSdkVersion}"
     implementation "software.amazon.awssdk:bedrockruntime:${awsSdkVersion}"
     implementation "software.amazon.awssdk:bedrockagentruntime:${awsSdkVersion}"
+
+    // PDF 텍스트/이미지 판별 (Document Agent OCRTool: text PDF vs image PDF 구분)
+    implementation 'org.apache.pdfbox:pdfbox:2.0.31'
 
     compileOnly 'org.projectlombok:lombok:1.18.38'
     annotationProcessor 'org.projectlombok:lombok:1.18.38'
