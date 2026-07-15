@@ -11,9 +11,10 @@ python-docx Document 객체를 in-place로 수정한다(파일 저장은 호출�
 3. document_fillers/{doc_type}.py 에 fill(doc, values) 함수를 작성한다.
 4. 이 파일의 FILLERS, REFERENCE_DOCX_FILENAMES 에 등록한다.
 
-현재는 simplified_export_declaration(간이수출신고서) 하나만 구현되어 있다.
-나머지 문서 타입은 아직 filler가 없어 generate_document() 호출 시
-NotImplementedError가 발생한다 (팀원 각자 파트에서 추가할 예정).
+현재는 simplified_export_declaration(간이수출신고서), commercial_invoice(상업송장),
+tariff_reduction_application(관세감면신청서) 3종이 구현되어 있다. 나머지 문서
+타입은 아직 filler가 없어 generate_document() 호출 시 NotImplementedError가
+발생한다 (팀원 각자 파트에서 추가할 예정).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from . import export_declaration as _export_declaration
 from . import packing_list as _packing_list
 from . import price_declaration as _price_declaration
 from . import simplified_export_declaration as _simplified_export_declaration
+from . import tariff_reduction_application as _tariff_reduction_application
 
 # doc_type -> "최종본 생성용 문서/" 폴더 내 레이아웃 기준 docx 파일명.
 # generate_document()가 이 파일을 열어 템플릿으로 사용한다.

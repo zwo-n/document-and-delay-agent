@@ -13,11 +13,12 @@ text만 바꿔서는 치환이 되지 않으므로, 이 모듈은 문단의 "전
 
 from __future__ import annotations
 
+import copy
 import re
-from typing import Any, Iterable, Iterator, List, Optional, Pattern
+from typing import Any, Iterable, Iterator, List, Optional, Pattern, Sequence
 
 from docx.oxml.ns import qn
-from docx.table import Table
+from docx.table import Table, _Row
 from docx.text.paragraph import Paragraph
 
 
@@ -44,15 +45,22 @@ def _reset_character_spacing(run) -> None:
 
 
 def _run_has_graphic(run) -> bool:
-    """run 안에 도형/이미지/텍스트박스(<w:drawing>, VML <w:pict>) 등 텍스트가
-    아닌 그래픽 콘텐츠가 들어있는지 확인한다.
+    """run 안에 도형/이미지/텍스트박스(<w:drawing>, VML <w:pict>) 또는 컬럼/페이지
+    나누기(<w:br w:type="column|page">) 등, 텍스트로 대체되면 안 되는 구조적
+    콘텐츠가 들어있는지 확인한다.
 
     `run.text = ""`(python-docx의 CT_R.text setter)는 내부적으로
     `clear_content()`를 호출해 `<w:rPr>`를 제외한 run의 모든 자식 요소를
-    지운다. run에 텍스트(<w:t>)만 있다면 문제가 없지만, 도형이 함께 들어있는
-    run에 대해 호출하면 도형 자체가 통째로 삭제되어 버린다 (예: "모델·규격"
-    셀 위에 얹힌 플로팅 텍스트박스가 흔적도 없이 사라지는 문제). 이런 run은
-    set_paragraph_text()에서 절대 비우면 안 된다.
+    지운다. run에 텍스트(<w:t>)만 있다면 문제가 없지만, 도형이나 컬럼 나누기가
+    함께 들어있는 run에 대해 호출하면 그 요소 자체가 통째로 삭제되어 버린다.
+
+    도형의 경우 예: "모델·규격" 셀 위에 얹힌 플로팅 텍스트박스가 흔적도 없이
+    사라지는 문제. 컬럼 나누기의 경우 예: 관세감면신청서.docx의 2단 컬럼
+    레이아웃에서, 컬럼 경계에 있는 문단(예: "→ ⑧수출예정세관 : ...")의 첫
+    run이 텍스트 없이 <w:br w:type="column"/>만 담고 있는데, 이 run을
+    "텍스트를 넣을 첫 run"으로 잘못 선택해 값을 대입하면 컬럼 나누기가
+    사라져서 오른쪽 컬럼에 있어야 할 내용이 왼쪽 컬럼과 이어져 잘못된 위치에
+    표시된다. 두 경우 모두 set_paragraph_text()에서 절대 비우면 안 된다.
     """
 
     # ".//"(재귀 검색)를 써야 한다: 도형이 <w:r>의 직계 자식이 아니라
@@ -60,7 +68,14 @@ def _run_has_graphic(run) -> bool:
     # 흔하다 (Word가 신버전 렌더링(Choice)과 구버전 호환용 VML 렌더링(Fallback)을
     # 동시에 저장하기 때문). 직계 자식만 보는 find()로는 이런 run을 그래픽이
     # 없는 일반 텍스트 run으로 오판해 통째로 지워버리게 된다.
-    return run._r.find(".//" + qn("w:drawing")) is not None or run._r.find(".//" + qn("w:pict")) is not None
+    if run._r.find(".//" + qn("w:drawing")) is not None or run._r.find(".//" + qn("w:pict")) is not None:
+        return True
+
+    br = run._r.find(qn("w:br"))
+    if br is not None and br.get(qn("w:type")) in ("column", "page"):
+        return True
+
+    return False
 
 
 def set_paragraph_text(paragraph, new_text: str) -> None:
@@ -343,6 +358,181 @@ def clear_placeholder_patterns(
         _clean_paragraph(paragraph)
 
     return total_replacements
+
+
+def append_text_paragraph(cell, text: str) -> Paragraph:
+    """셀 맨 아래에 새 문단을 추가하고 그 문단에 text를 채워 반환한다.
+
+    상업송장(상업송장.docx)처럼 "①Seller"라는 라벨 문단만 있고 그 아래에 값을
+    채울 빈 문단이 준비되어 있지 않은 서식에서 쓴다. 라벨 문단 자체를 덮어쓰면
+    라벨이 사라지므로, 라벨은 그대로 두고 그 아래에 값 전용 문단을 새로 만든다.
+    """
+
+    paragraph = cell.add_paragraph()
+    if text:
+        paragraph.add_run(text)
+    return paragraph
+
+
+def raw_cell(row: _Row, col_index: int):
+    """row의 col_index번째 <w:tc>를 그리드 계산 없이 XML 순서 그대로 가져와 _Cell로 감싼다.
+
+    python-docx의 `Row.cells`(그리고 이를 쓰는 `table.rows[i].cells`)는 내부적으로
+    표 전체의 행/열 그리드(gridSpan/vMerge 반영)를 계산해서 캐싱하는데, 이 캐시는
+    표의 행 구성이 바뀐 뒤(예: clone_table_row로 행을 새로 삽입한 뒤)에도 자동으로
+    갱신되지 않는다. 그 결과 행을 삽입하고 나서 `some_row.cells[i]`를 호출하면
+    삽입 전 캐시된 그리드를 기준으로 셀을 찾아, 실제로는 전혀 다른(엉뚱한) 셀을
+    돌려주는 경우가 있다 (겉보기엔 정상 실행되지만 값이 다른 셀에 들어가는
+    조용한 버그 - IndexError 등 예외가 나지 않아 알아채기 어렵다).
+
+    이 함수는 그런 그리드 캐시를 전혀 거치지 않고, row의 실제 XML(<w:tr>의
+    직계 자식 <w:tc> 목록)에서 곧바로 col_index번째 요소를 찾아 _Cell로 감싼다.
+    표의 행 구조를 이미 변경한 뒤에 특정 행의 셀을 다시 참조해야 한다면
+    (예: 헤더 행 뒤에 데이터 행들을 복제해 넣은 다음, 그 훨씬 뒤에 있던
+    원래 행의 셀을 수정해야 하는 경우) row.cells 대신 이 함수를 써야 한다.
+    """
+
+    from docx.table import _Cell
+
+    tc_list = row._tr.findall(qn("w:tc"))
+    return _Cell(tc_list[col_index], row.table)
+
+
+def clone_table_row(table: Table, template_row: "_Row | int") -> _Row:
+    """template_row와 동일한 셀 구성(개수/병합/너비/서식)을 가진 새 행을
+    template_row 바로 다음 위치에 삽입하고 반환한다.
+
+    상업송장.docx의 품목 표처럼 헤더 행 하나만 있고 데이터 행이 준비되어 있지
+    않은 서식에서, 품목 개수만큼 행을 늘리기 위해 쓴다. python-docx는 표에
+    행을 추가하는 공개 API(table.add_row())가 있지만 그 행은 열 구성이 기본값
+    (병합 없음)이라서, 원본 헤더 행처럼 셀이 gridSpan으로 병합되어 있는 표에는
+    쓸 수 없다. 대신 기존 행의 XML(<w:tr>)을 deepcopy해서 그 뒤에 삽입하는
+    방식으로 동일한 셀 구조를 재현한다.
+
+    Args:
+        table: 대상 표.
+        template_row: 복제할 행. 정수(행 인덱스)를 주면 항상 표의 "원본"
+            그 위치를 기준으로 복제한다 (여러 번 호출해도 매번 같은 원본
+            행을 기준으로 함). 여러 개의 행을 연속으로 추가해서 순서를
+            유지하려면(품목 여러 개), 직전 호출이 반환한 _Row 객체를 그대로
+            다음 호출의 template_row로 넘겨서 그 뒤에 이어 붙여야 한다.
+
+    새로 추가된 행의 각 셀에는 template_row의 텍스트가 그대로 복사되어 있으므로,
+    반환된 행의 각 셀에 대해 set_paragraph_text() 등으로 내용을 덮어써야 한다
+    (또는 clear_row_text()로 먼저 비운 뒤 채워도 된다).
+    """
+
+    template_tr = template_row._tr if isinstance(template_row, _Row) else table.rows[template_row]._tr
+    new_tr = copy.deepcopy(template_tr)
+    template_tr.addnext(new_tr)
+    return _Row(new_tr, table)
+
+
+def clear_row_text(row: _Row) -> None:
+    """행의 모든 셀의 모든 문단 텍스트를 비운다 (clone_table_row로 복제한 행에서
+    템플릿 행의 텍스트가 그대로 남아있는 것을 지우는 용도)."""
+
+    for cell in row.cells:
+        for paragraph in cell.paragraphs:
+            set_paragraph_text(paragraph, "")
+
+
+def remove_paragraph(paragraph) -> None:
+    """문단을 문서/셀에서 완전히 제거한다 (텍스트만 비우는 게 아니라 <w:p> 엘리먼트 자체를 삭제).
+
+    일부 참고 문서(예: 상업송장.docx의 "Signed by" 다음 문단)에는 원본 작성
+    프로그램(한글 워드프로세서 등)이 원 안에 숫자가 들어간 순번 기호(예: ⑫)를
+    표시하려다, Word로 저장/변환되는 과정에서 전혀 무관한 폰트(예: 'Microsoft
+    Yi Baiti', 이(彝) 문자 코드포인트를 빌려 쓰는 폰트)로 깨져 저장된 문단이
+    남아있는 경우가 있다. 이런 문단은 원래 유니코드 표준 원문자(예: U+2460
+    "①")로 표현하려던 순번 표시로 추정되며, 실제 정보를 담고 있지 않고
+    렌더링 환경(그 폰트가 없는 워드 프로세서/OS)에 따라 빈 사각형(tofu)으로
+    보일 위험이 있다. 값을 채워야 하는 자리가 아니라면 남겨둘 이유가 없으므로,
+    이 함수로 문단 자체를 삭제하는 것을 권장한다 (빈 문자열로 바꾸는 것과
+    달리, 빈 줄도 남지 않는다).
+    """
+
+    element = paragraph._p
+    element.getparent().remove(element)
+
+
+_PRIVATE_USE_AREA_PATTERN = re.compile(r"[\uE000-\uF8FF]")
+
+# 원 안에 숫자가 들어간 유니코드 표준 문자 ①(U+2460)~⑳(U+2473). 인덱스 0이 ①(1)에 대응한다.
+_CIRCLED_DIGITS = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+
+# PUA 문자와 숫자가 서로 붙어 있는 두 가지 순서("\uf0008"처럼 PUA+숫자, "6\uf000"처럼
+# 숫자+PUA)를 모두 잡는다. 자릿수는 1~2자리로 제한해, 필드 값(전화번호 등 여러 자리
+# 숫자)이 우연히 PUA 문자 옆에 붙는 경우까지 원문자로 잘못 바꿔버리는 것을 방지한다.
+_PUA_ADJACENT_DIGIT_PATTERN = re.compile(
+    r"(?:(?P<pua_first>[\uE000-\uF8FF])(?P<d1>\d{1,2}))"
+    r"|(?:(?P<d2>\d{1,2})(?P<pua_second>[\uE000-\uF8FF]))"
+)
+
+# "©0"은 관세감면신청서.docx에서 ⑩(10)을 표시하려던 자리에 남아있는 또 다른 깨진
+# 표기 형태다 (© 자체는 PUA가 아니라 저작권 기호 U+00A9라서 위 패턴에 안 걸린다).
+_COPYRIGHT_TEN_PATTERN = re.compile(r"©0")
+
+
+def _circled_digit(n: int) -> str:
+    if 1 <= n <= len(_CIRCLED_DIGITS):
+        return _CIRCLED_DIGITS[n - 1]
+    return str(n)
+
+
+def restore_circled_number_labels(doc) -> int:
+    """문서 전체(본문 문단 + 모든 표의 셀, 중첩 표 포함)에서, 원 안에 숫자가 들어간
+    라벨(①, ②, ... ⑳)을 표시하려다 깨진 표기를 정상 유니코드 원문자로 복원한다.
+
+    관세감면신청서.docx 등 일부 참고 문서는 원본 작성 프로그램이 쓰던 심볼 폰트
+    (Wingdings류)가 Word로 변환되며 매핑이 깨져, 유니코드 Private Use Area
+    (U+E000~U+F8FF) 문자가 라벨 숫자에 바로 붙은 채로 남아있다 (예: "\\uf0008수출
+    예정세관" - PUA 문자 뒤에 라벨 번호 "8"이 붙어 있고, 원래는 "⑧수출예정세관"이었을
+    것으로 추정됨). "©0"(저작권 기호+0)은 ⑩(10)을 나타내려던 또 다른 깨진 표기다
+    (상업송장.docx "Signed by" 뒤에 남아있던 'Microsoft Yi Baiti' 문제와 같은 계열의
+    결함이지만, 여기서는 값과 라벨이 같은 줄에 있어 문단 전체를 지울 수 없어 문자
+    단위로 복원해야 한다).
+
+    이 함수는 두 단계로 동작한다:
+    1. PUA 문자와 바로 붙어있는 숫자(1~2자리)를 찾아 그 숫자에 대응하는 원문자로
+       교체한다 (예: "\\uf0008" -> "⑧", "6\\uf000" -> "⑥"). "©0"은 ⑩으로 교체한다.
+    2. 위 패턴에 걸리지 않은 나머지 PUA 문자(숫자와 붙어있지 않은 경우)는 대응
+       글리프가 없어 빈 칸/두부(tofu)로 보일 위험이 있으므로 그냥 제거한다.
+
+    Returns:
+        복원(원문자 치환) 또는 제거된 문자/패턴의 총 개수.
+    """
+
+    total_changed = 0
+
+    def _clean_paragraph(paragraph) -> None:
+        nonlocal total_changed
+        text = paragraph.text
+        if not text:
+            return
+
+        new_text, n_copyright = _COPYRIGHT_TEN_PATTERN.subn(_circled_digit(10), text)
+        total_changed += n_copyright
+
+        def _replace(match: "re.Match[str]") -> str:
+            nonlocal total_changed
+            total_changed += 1
+            digit_str = match.group("d1") or match.group("d2")
+            return _circled_digit(int(digit_str))
+
+        new_text = _PUA_ADJACENT_DIGIT_PATTERN.sub(_replace, new_text)
+
+        # 숫자와 붙어있지 않아 위에서 처리되지 않은 나머지 PUA 문자는 그냥 제거한다.
+        new_text, n_remaining = _PRIVATE_USE_AREA_PATTERN.subn("", new_text)
+        total_changed += n_remaining
+
+        if new_text != text:
+            set_paragraph_text(paragraph, new_text)
+
+    for paragraph in iter_all_paragraphs(doc):
+        _clean_paragraph(paragraph)
+
+    return total_changed
 
 
 def find_paragraph_indices(paragraphs: Iterable, *, contains_all: Iterable[str]) -> list:
