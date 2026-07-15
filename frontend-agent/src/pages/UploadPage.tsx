@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createSession, uploadDocument } from '../api/client';
 import type { WorkflowSessionCreateData } from '../types';
+import FileDropzone from '../components/FileDropzone';
 
 const DOCUMENT_TYPE_OPTIONS = ['Commercial Invoice', 'Packing List', 'Certificate of Origin', 'Manufacturer Certificate', '기타'];
 
@@ -73,25 +74,20 @@ export default function UploadPage() {
 
       <section style={card}>
         <h3 style={sectionTitle}>서류 업로드</h3>
-        <input type="file" onChange={(e) => e.target.files?.[0] && addFile(e.target.files[0])} />
+        <FileDropzone onFileSelected={addFile} />
         {files.length > 0 && (
-          <table style={{ width: '100%', marginTop: 12, borderCollapse: 'collapse' }}>
-            <tbody>
-              {files.map((f, idx) => (
-                <tr key={idx} style={{ borderBottom: '1px solid #eee' }}>
-                  <td style={{ padding: '6px 4px', fontSize: 13 }}>{f.file.name}</td>
-                  <td style={{ padding: '6px 4px' }}>
-                    <select value={f.documentType} onChange={(e) => updateFileType(idx, e.target.value)} style={{ fontSize: 12 }}>
-                      {DOCUMENT_TYPE_OPTIONS.map((t) => <option key={t} value={t}>{t}</option>)}
-                    </select>
-                  </td>
-                  <td style={{ padding: '6px 4px' }}>
-                    <button onClick={() => removeFile(idx)} style={{ fontSize: 12, color: '#c62828', background: 'none', border: 'none', cursor: 'pointer' }}>삭제</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14 }}>
+            {files.map((f, idx) => (
+              <div key={idx} style={fileRow}>
+                <span style={{ fontSize: 16 }}>📄</span>
+                <span style={fileName} title={f.file.name}>{f.file.name}</span>
+                <select value={f.documentType} onChange={(e) => updateFileType(idx, e.target.value)} style={fileTypeSelect}>
+                  {DOCUMENT_TYPE_OPTIONS.map((t) => <option key={t} value={t}>{t}</option>)}
+                </select>
+                <button onClick={() => removeFile(idx)} style={removeBtn} aria-label="파일 삭제" title="삭제">✕</button>
+              </div>
+            ))}
+          </div>
         )}
       </section>
 
@@ -117,3 +113,16 @@ const sectionTitle: React.CSSProperties = { fontSize: 15, marginBottom: 14 };
 const grid2: React.CSSProperties = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 };
 const input: React.CSSProperties = { width: '100%', padding: '8px 10px', border: '1px solid #ccc', borderRadius: 4, fontSize: 13 };
 const primaryBtn: React.CSSProperties = { padding: '12px 24px', background: '#1a237e', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 14, fontWeight: 600 };
+
+const fileRow: React.CSSProperties = {
+  display: 'flex', alignItems: 'center', gap: 10,
+  padding: '8px 12px', background: '#f5f5f7', borderRadius: 6, border: '1px solid #eee',
+};
+const fileName: React.CSSProperties = {
+  flex: 1, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0,
+};
+const fileTypeSelect: React.CSSProperties = { fontSize: 12, padding: '3px 6px', borderRadius: 4, border: '1px solid #ccc' };
+const removeBtn: React.CSSProperties = {
+  fontSize: 13, color: '#c62828', background: 'none', border: 'none', cursor: 'pointer',
+  width: 22, height: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '50%',
+};
