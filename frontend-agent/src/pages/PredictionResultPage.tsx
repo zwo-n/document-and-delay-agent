@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { proceedToPrediction } from '../api/client';
 import type { PredictionResult } from '../types';
+import TransportLoadingAnimation from '../components/TransportLoadingAnimation';
 
 const RISK_COLOR: Record<string, string> = { high: '#c62828', medium: '#e65100', low: '#2e7d32' };
 
@@ -21,7 +22,16 @@ export default function PredictionResultPage() {
       .finally(() => setLoading(false));
   }, [sessionId]);
 
-  if (loading) return <div style={{ padding: 24 }}>Prediction Agent 실행 중...</div>;
+  if (loading) {
+    return (
+      <div style={{ padding: 24, textAlign: 'center' }}>
+        {/* PredictionResult/WorkflowSessionDetail에 운송방식 필드가 없어 현재는 항상 기본값(배)으로 표시된다.
+            추후 백엔드가 transportMode를 내려주면 그 값을 그대로 넘기면 된다. */}
+        <TransportLoadingAnimation />
+        <div>Prediction Agent 실행 중...</div>
+      </div>
+    );
+  }
   if (!result) return <div style={{ padding: 24 }}>예측 결과를 불러오지 못했습니다.</div>;
 
   const color = RISK_COLOR[result.riskLevel || 'low'] || '#616161';

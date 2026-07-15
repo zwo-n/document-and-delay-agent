@@ -180,6 +180,45 @@ export interface FinalReport {
   revisionHistory: string[];
 }
 
+// === Document Agent (RAG 검색) ===
+// 백엔드 dto/agent 패키지와 1:1 대응. "문서 검색" 화면은 이 중 KNOWLEDGE_SEARCH Tool 경로만 사용한다
+// (documentType을 비워서 요청하면 Agent가 KNOWLEDGE_SEARCH만 선택해 Knowledge Base를 검색한다).
+
+export interface AgentRequest {
+  message: string;
+  projectId?: string;
+  country?: string;
+  item?: string;
+  hsCode?: string;
+  documentType?: string;
+  targetDocumentTypes?: string[];
+}
+
+export interface AgentValidationIssue {
+  severity: 'high' | 'medium' | 'low' | string;
+  issueType: string;
+  documentType: string;
+  field: string;
+  message: string;
+  regulationReference: string;
+  suggestion: string;
+  autoFixable: boolean;
+  required: boolean;
+}
+
+export interface AgentResponse {
+  summary: string;
+  toolsExecuted: string[];
+  documentType: string | null;
+  errors: AgentValidationIssue[];
+  warnings: AgentValidationIssue[];
+  suggestions: string[];
+  generatedDocument: GeneratedDocument | null;
+  crossValidation: CrossValidation | null;
+  /** 이번 응답을 만들 때 참고한 Knowledge Base 근거 조각들. RAG 검색 결과의 본문. */
+  references: string[];
+}
+
 // === Agent 실시간 이벤트 (SSE) ===
 
 export type AgentEventType =

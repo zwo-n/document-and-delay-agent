@@ -1,0 +1,107 @@
+{
+  "document_type": "가격신고서(A) - 실제거래가격(제1방법)",
+  "fields": [
+    {
+      "field_name": "납세의무자 상호 및 사업자등록번호",
+      "field_key": "taxpayer_info",
+      "data_type": "string",
+      "description": "가격신고자의 회사명과 사업자등록번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "수입신고번호",
+      "field_key": "import_declaration_number",
+      "data_type": "string",
+      "description": "수입신고 고유번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "판매자의 이름과 주소",
+      "field_key": "seller_info",
+      "data_type": "string",
+      "description": "수출자와 다른 경우에만 기재하는 판매자 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "구매자의 이름과 주소",
+      "field_key": "buyer_info",
+      "data_type": "string",
+      "description": "납세의무자와 다른 경우에만 기재하는 구매자 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "송품장번호와 발행일",
+      "field_key": "invoice_info",
+      "data_type": "string",
+      "description": "송품장 번호와 발행일자",
+      "is_repeated": false
+    },
+    {
+      "field_name": "계약번호와 계약일",
+      "field_key": "contract_info",
+      "data_type": "string",
+      "description": "계약 번호와 계약일자",
+      "is_repeated": false
+    },
+    {
+      "field_name": "구매주문서 번호와 주문일",
+      "field_key": "purchase_order_info",
+      "data_type": "string",
+      "description": "구매주문서(PO) 번호와 주문일자",
+      "is_repeated": false
+    },
+    {
+      "field_name": "특수관계 여부 및 상세정보",
+      "field_key": "special_relationship_info",
+      "data_type": "array",
+      "description": "구매자와 판매자의 특수관계 여부 및 관련 상세정보",
+      "is_repeated": true,
+      "fields": [
+        {
+          "field_name": "특수관계 해당여부",
+          "field_key": "has_special_relationship",
+          "data_type": "string",
+          "description": "특수관계 해당 여부(예/아니오)",
+          "is_repeated": false
+        },
+        {
+          "field_name": "특수관계 유형",
+          "field_key": "relationship_type",
+          "data_type": "string",
+          "description": "해당하는 특수관계 유형 선택",
+          "is_repeated": false
+        },
+        {
+          "field_name": "가격영향 여부",
+          "field_key": "price_influence",
+          "data_type": "string",
+          "description": "특수관계가 가격에 영향을 미쳤는지 여부",
+          "is_repeated": false
+        }
+      ]
+    },
+    {
+      "field_name": "제한 및 조건",
+      "field_key": "restrictions",
+      "data_type": "array",
+      "description": "수입물품의 처분/사용 제한이나 조건 관련 정보",
+      "is_repeated": true,
+      "fields": [
+        {
+          "field_name": "처분/사용 제한 여부",
+          "field_key": "has_restrictions",
+          "data_type": "string",
+          "description": "처분/사용에 대한 제한 존재 여부",
+          "is_repeated": false
+        },
+        {
+          "field_name": "가격관련 조건 여부",
+          "field_key": "has_price_conditions",
+          "data_type": "string",
+          "description": "판매/가격 관련 조건 존재 여부",
+          "is_repeated": false
+        }
+      ]
+    }
+  ]
+}

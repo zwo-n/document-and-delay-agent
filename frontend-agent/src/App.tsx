@@ -1,8 +1,12 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import StepProgressBar from './components/StepProgressBar';
+import LandingPage from './pages/LandingPage';
 import SessionListPage from './pages/SessionListPage';
-import Step1BasicInfoPage from './pages/Step1BasicInfoPage';
+import DocumentSearchPage from './pages/DocumentSearchPage';
+import CreateMethodChoicePage from './pages/CreateMethodChoicePage';
+import InputFormPage from './pages/InputFormPage';
+import UploadPage from './pages/UploadPage';
 import Step2AgentProgressPage from './pages/Step2AgentProgressPage';
 import ReviewResultPage from './pages/ReviewResultPage';
 import RevisionDecisionPage from './pages/RevisionDecisionPage';
@@ -10,9 +14,10 @@ import PredictionResultPage from './pages/PredictionResultPage';
 import FinalReportPage from './pages/FinalReportPage';
 import CustomsHistoryPage from './pages/CustomsHistoryPage';
 
-// 목록(/)에서는 진행 바를 보여주지 않는다. 실제 워크플로우에 들어갔을 때(/new, /sessions/*)만 표시.
+// 첫 화면(/)과 목록(/sessions), 검색(/search), 분기(/create)에서는 진행 바를 보여주지 않는다.
+// 실제 워크플로우에 들어갔을 때(/create/input, /create/upload, /sessions/:id/*)만 표시.
 const STEP_BY_PATH: { match: RegExp; step: number }[] = [
-  { match: /^\/new$/, step: 1 },
+  { match: /^\/create\/(input|upload)$/, step: 1 },
   { match: /\/progress$/, step: 2 },
   { match: /\/review$/, step: 3 },
   { match: /\/decision$/, step: 4 },
@@ -43,8 +48,12 @@ function App() {
         <CurrentStepProgressBar />
 
         <Routes>
-          <Route path="/" element={<SessionListPage />} />
-          <Route path="/new" element={<Step1BasicInfoPage />} />
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/sessions" element={<SessionListPage />} />
+          <Route path="/search" element={<DocumentSearchPage />} />
+          <Route path="/create" element={<CreateMethodChoicePage />} />
+          <Route path="/create/input" element={<InputFormPage />} />
+          <Route path="/create/upload" element={<UploadPage />} />
           <Route path="/sessions/:sessionId/progress" element={<Step2AgentProgressPage />} />
           <Route path="/sessions/:sessionId/review" element={<ReviewResultPage />} />
           <Route path="/sessions/:sessionId/decision" element={<RevisionDecisionPage />} />

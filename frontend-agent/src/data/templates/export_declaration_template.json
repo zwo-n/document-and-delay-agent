@@ -1,0 +1,126 @@
+{
+  "document_type": "수출신고서·수출신고필증",
+  "fields": [
+    {
+      "field_name": "신고자",
+      "field_key": "declarant",
+      "data_type": "string",
+      "description": "수출신고를 하는 자의 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "신고번호",
+      "field_key": "declaration_number",
+      "data_type": "string",
+      "description": "수출신고서의 고유 식별번호",
+      "is_repeated": false
+    },
+    {
+      "field_name": "세관.과",
+      "field_key": "customs_division",
+      "data_type": "string",
+      "description": "신고를 처리하는 세관 및 부서 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "신고일자",
+      "field_key": "declaration_date",
+      "data_type": "date",
+      "description": "수출신고를 한 날짜",
+      "is_repeated": false
+    },
+    {
+      "field_name": "신고구분",
+      "field_key": "declaration_type",
+      "data_type": "string",
+      "description": "수출신고의 종류 구분",
+      "is_repeated": false
+    },
+    {
+      "field_name": "C/S구분",
+      "field_key": "cs_type",
+      "data_type": "string",
+      "description": "화물검사 대상 여부 구분",
+      "is_repeated": false
+    },
+    {
+      "field_name": "수출대행자",
+      "field_key": "export_agent",
+      "data_type": "string",
+      "description": "수출을 대행하는 자의 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "수출화주",
+      "field_key": "exporter",
+      "data_type": "string",
+      "description": "실제 수출하는 화주의 정보",
+      "is_repeated": false
+    },
+    {
+      "field_name": "품명·규격",
+      "field_key": "items",
+      "data_type": "array",
+      "description": "수출물품의 상세 정보",
+      "is_repeated": true,
+      "fields": [
+        {
+          "field_name": "품명",
+          "field_key": "item_name",
+          "data_type": "string",
+          "description": "물품의 명칭",
+          "is_repeated": false
+        },
+        {
+          "field_name": "거래품명",
+          "field_key": "trade_name",
+          "data_type": "string",
+          "description": "실제 거래시 사용하는 품명",
+          "is_repeated": false
+        },
+        {
+          "field_name": "모델·규격",
+          "field_key": "model_spec",
+          "data_type": "string",
+          "description": "물품의 모델명과 규격",
+          "is_repeated": false
+        },
+        {
+          "field_name": "성분",
+          "field_key": "ingredient",
+          "data_type": "string",
+          "description": "물품의 구성성분",
+          "is_repeated": false
+        },
+        {
+          "field_name": "수량",
+          "field_key": "quantity",
+          "data_type": "number",
+          "description": "물품의 수량",
+          "is_repeated": false
+        },
+        {
+          "field_name": "단가",
+          "field_key": "unit_price",
+          "data_type": "number",
+          "description": "물품의 단위당 가격",
+          "is_repeated": false
+        },
+        {
+          "field_name": "금액",
+          "field_key": "amount",
+          "data_type": "number",
+          "description": "물품의 총 금액",
+          "is_repeated": false
+        },
+        {
+          "field_name": "세번부호",
+          "field_key": "hs_code",
+          "data_type": "string",
+          "description": "품목분류번호",
+          "is_repeated": false
+        }
+      ]
+    }
+  ]
+}
