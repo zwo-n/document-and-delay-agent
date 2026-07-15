@@ -1,0 +1,32 @@
+{
+  "seller": "ABC Cosmetics Co., Ltd.\n123 Teheran-ro, Gangnam-gu, Seoul, Korea",
+  "invoice_info": "INV-2026-0001, 2026-03-15",
+  "lc_info": "LC-998877, 2026-03-01",
+  "consignee": "XYZ Beauty Inc.\n1-2-3 Shibuya, Tokyo, Japan",
+  "buyer": "Same as Consignee",
+  "other_references": "PO No. PO-2026-000123",
+  "departure_date": "2026-03-20",
+  "vessel_flight": "OOCL BUSAN V.123",
+  "departure_place": "Busan, Korea",
+  "destination": "Tokyo, Japan",
+  "terms": "FOB Busan / T/T in advance",
+  "goods_details": [
+    {
+      "shipping_marks": "XYZ/TOKYO",
+      "package_info": "10 CTNS",
+      "description": "Moisturizing Cream 50ml",
+      "quantity": 1000,
+      "unit_price": 15.0,
+      "amount": 15000
+    },
+    {
+      "shipping_marks": "XYZ/TOKYO",
+      "package_info": "5 CTNS",
+      "description": "Facial Serum 30ml",
+      "quantity": 500,
+      "unit_price": 20.0,
+      "amount": 10000
+    }
+  ],
+  "signature": "Hong Gil-dong / Export Manager"
+}

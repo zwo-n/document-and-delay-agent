@@ -1,7 +1,9 @@
 package com.customs.ai.event;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -30,6 +32,7 @@ public class AgentEventPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(AgentEventPublisher.class);
     private static final DateTimeFormatter TS = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     /** sessionId -> 지금까지 발생한 이벤트 전체 (재접속/새로고침 시 replay 용도) */
     private final Map<String, List<AgentEvent>> eventLog = new ConcurrentHashMap<>();
@@ -65,12 +68,48 @@ public class AgentEventPublisher {
                 .data(data)
                 .build();
 
+        logToCloudWatch(event);
+
         eventLog.computeIfAbsent(sessionId, k -> new CopyOnWriteArrayList<>()).add(event);
 
         List<SseEmitter> subscribers = emitters.get(sessionId);
         if (subscribers == null) return;
         for (SseEmitter emitter : subscribers) {
             sendSafely(emitter, event);
+        }
+    }
+
+    /**
+     * Agent 이벤트를 SLF4J로 구조화된 JSON 한 줄 로그로 남긴다.
+     *
+     * <p>지금까지는 이벤트가 인메모리 리스트에만 쌓여서 서버가 재시작되면 세션 실행 이력이
+     * 전부 사라졌다. 이 로그 한 줄이면 배포 환경(EC2 + CloudWatch Agent, 또는 ECS의
+     * awslogs 드라이버)에서 별도 코드 변경 없이 CloudWatch Logs에 영구적으로 쌓이게 된다.
+     *
+     * <p>MDC에 sessionId/eventType/tool을 넣어두면 CloudWatch Logs Insights에서
+     * {@code fields sessionId, type, tool, message | filter sessionId = "..."} 같은 쿼리로
+     * 특정 케이스의 전체 실행 이력을 재구성하거나, {@code filter type = "ERROR"}로 에러만
+     * 모아보는 Metric Filter/Alarm을 구성할 수 있다.
+     */
+    private void logToCloudWatch(AgentEvent event) {
+        MDC.put("sessionId", event.getSessionId());
+        MDC.put("eventType", event.getType() != null ? event.getType().name() : "");
+        MDC.put("tool", event.getTool() != null ? event.getTool() : "");
+        try {
+            String json = objectMapper.writeValueAsString(event);
+            if (event.getType() == AgentEventType.ERROR) {
+                log.error("AGENT_EVENT {}", json);
+            } else if (event.getType() == AgentEventType.WARNING) {
+                log.warn("AGENT_EVENT {}", json);
+            } else {
+                log.info("AGENT_EVENT {}", json);
+            }
+        } catch (Exception e) {
+            log.warn("[AgentEventPublisher] 이벤트 로그 직렬화 실패: {}", e.getMessage());
+        } finally {
+            MDC.remove("sessionId");
+            MDC.remove("eventType");
+            MDC.remove("tool");
         }
     }
 

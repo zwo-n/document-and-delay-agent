@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  콘솔에는 애플리케이션의 모든 로그(INFO 이상)를 그대로 찍고,
+  Amazon CloudWatch Logs로는 com.customs.ai.event.AgentEventPublisher가 남기는
+  AGENT_EVENT 로그만 보낸다.
+
+  왜 전체 로그를 안 보내는가: Bedrock/S3/DynamoDB 호출 로그까지 전부 CloudWatch로 보내면
+  "이 세션에서 Agent가 무엇을 했는지"를 보려는 목적과 무관한 로그가 훨씬 많이 쌓여서
+  Logs Insights로 봐도 잡음이 많아진다. AgentEventPublisher 로거만 targeted 하면
+  전송량도 줄고, 정확히 필요한 이벤트만 CloudWatch에 남는다.
+
+  CloudWatch 전송은 ca.pjer:logback-awslogs-appender가 담당하며, AWS 자격증명은
+  AwsConfig.java와 동일하게 DefaultCredentialsProvider 체인을 그대로 사용한다
+  (로컬은 aws configure로 등록한 프로필, 배포 시에는 IAM Role -> 코드/설정 변경 불필요).
+
+  로그 그룹/스트림 이름 규칙:
+    - 로그 그룹: /customs-ai-agent/backend (전체 팀이 공유하는 하나의 그룹)
+    - 로그 스트림: local/<uuid> (프로세스를 실행할 때마다 새로 생성. 같은 스트림에
+      여러 프로세스가 동시에 쓰면 CloudWatch가 시퀀스 토큰 충돌을 일으키기 때문에
+      실행 인스턴스별로 분리해야 한다. 스트림 개수 자체는 비용에 영향 없고,
+      Logs Insights는 로그 그룹 전체를 스트림 구분 없이 한 번에 검색한다.)
+-->
+<configuration>
+
+    <!-- 프로세스 종료 시 큐에 남은 로그를 마지막으로 flush 한다 (비동기 모드 필수 설정). -->
+    <shutdownHook class="ch.qos.logback.core.hook.DelayingShutdownHook"/>
+
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss} %-5level %logger{36} - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <appender name="CLOUDWATCH" class="ca.pjer.logback.AwsLogsAppender">
+        <layout>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss} %-5level %logger{36} - %msg%n</pattern>
+        </layout>
+
+        <!-- 팀 전체가 같은 로그 그룹에 쌓는다 (CloudWatch Logs Insights에서 한 번에 검색 가능). -->
+        <logGroupName>/customs-ai-agent/backend</logGroupName>
+        <!-- 실행 인스턴스마다 스트림을 분리 (동시에 여러 명이 로컬로 띄워도 충돌하지 않도록). -->
+        <logStreamUuidPrefix>local/</logStreamUuidPrefix>
+        <logRegion>ap-northeast-2</logRegion>
+
+        <!-- 비동기 전송: 최대 5초 대기 후 배치로 flush (앱 응답 속도에 영향 없음). -->
+        <maxBatchLogEvents>50</maxBatchLogEvents>
+        <maxFlushTimeMillis>5000</maxFlushTimeMillis>
+        <maxBlockTimeMillis>5000</maxBlockTimeMillis>
+
+        <!-- 로그 보관 기간(일). 0 = 무기한. 데모/PBL 용도라 30일로 제한해 비용을 아낀다. -->
+        <retentionTimeDays>30</retentionTimeDays>
+    </appender>
+
+    <!--
+      AgentEventPublisher 로거만 CloudWatch로 보낸다.
+      additivity="false"로 root의 CLOUDWATCH 참조를 막아, 이 로거의 로그가 두 번 올라가지 않게 한다.
+      (STDOUT은 root에도 붙어있으니 여기서 또 붙이면 콘솔에 같은 줄이 중복 출력된다.)
+    -->
+    <logger name="com.customs.ai.event.AgentEventPublisher" level="INFO" additivity="false">
+        <appender-ref ref="STDOUT"/>
+        <appender-ref ref="CLOUDWATCH"/>
+    </logger>
+
+    <root level="INFO">
+        <appender-ref ref="STDOUT"/>
+    </root>
+
+</configuration>

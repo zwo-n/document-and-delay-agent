@@ -112,10 +112,27 @@ aws dynamodb describe-table --table-name Projects --region ap-northeast-2 \
         "arn:aws:dynamodb:ap-northeast-2:*:table/Documents",
         "arn:aws:dynamodb:ap-northeast-2:*:table/Predictions"
       ]
+    },
+    {
+      "Sid": "CloudWatchLogsAccess",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents",
+        "logs:PutRetentionPolicy",
+        "logs:DescribeLogGroups",
+        "logs:DescribeLogStreams"
+      ],
+      "Resource": "arn:aws:logs:ap-northeast-2:*:log-group:/customs-ai-agent/*"
     }
   ]
 }
 ```
+
+`CloudWatchLogsAccess`는 `backend/src/main/resources/logback-spring.xml`(`ca.pjer:logback-awslogs-appender`)이
+애플리케이션 로그를 로그 그룹 `/customs-ai-agent/backend`로 직접 전송하는 데 필요한 최소 권한이다.
+CloudWatch Agent나 EC2 배포 없이도, 로컬 실행 중에도 이 권한만 있으면 로그가 CloudWatch Logs에 쌓인다.
 
 ## 5. 로컬 실행 시 자격증명 설정
 

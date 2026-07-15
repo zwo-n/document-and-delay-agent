@@ -53,6 +53,7 @@ from document_fillers import FILLERS, REFERENCE_DOCX_FILENAMES  # noqa: E402
 from document_fillers._docx_utils import (  # noqa: E402
     clear_placeholder_patterns,
     iter_all_paragraphs,
+    restore_circled_number_labels,
     scan_placeholder_patterns,
 )
 
@@ -113,6 +114,13 @@ def generate_document(doc_type: str, values: Dict[str, Any], output_path: str) -
     # 결과물에는 이런 미채움 표시가 그대로 남으면 안 되므로 저장 전에 일괄
     # 정리(빈 문자열로 치환)한다.
     clear_placeholder_patterns(doc)
+
+    # 일부 참고 문서(관세감면신청서.docx 등)는 원 안에 숫자가 들어간 라벨 기호를
+    # 표시하려다 원본 작성 프로그램의 심볼 폰트가 Word로 변환되며 매핑이 깨져,
+    # 유니코드 Private Use Area 코드포인트(U+E000~U+F8FF)가 라벨 숫자에 바로 붙은
+    # 채로 남아있는 경우가 있다. 숫자와 붙어있는 PUA 문자는 원래 의도였을 원문자
+    # (①②③...)로 복원하고, 그 외 PUA 문자는 제거한다. 모든 문서 타입에 공통 적용.
+    restore_circled_number_labels(doc)
 
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     doc.save(output_path)

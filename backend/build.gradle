@@ -39,6 +39,11 @@ dependencies {
 
     implementation 'com.fasterxml.jackson.core:jackson-databind'
 
+    // 로그를 Amazon CloudWatch Logs로 직접 전송하는 Logback appender.
+    // EC2/CloudWatch Agent 없이도, 자격증명(DefaultCredentialsProvider)만 있으면
+    // 로컬 실행 중에도 CloudWatch Logs에 로그가 쌓인다. (logback-spring.xml에서 사용)
+    implementation 'ca.pjer:logback-awslogs-appender:1.6.0'
+
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
 }
 
