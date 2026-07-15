@@ -1,0 +1,22 @@
+{
+  "taxpayer_info": "주식회사 한국제조 (사업자등록번호: 234-56-78901)",
+  "import_declaration_number": "43210-26-654321U",
+  "seller_info": "K.M. Components (HK) Ltd., 123 Kwun Tong Road, Kowloon, Hong Kong",
+  "buyer_info": "",
+  "invoice_info": "SI-2026-0045, 발행일 2026/02/20",
+  "contract_info": "계약번호 KMC-CT-2025-011, 계약일 2025/12/10",
+  "purchase_order_info": "PO-2025-KMC-0077, 주문일 2025/12/12",
+  "special_relationship_info": [
+    {
+      "has_special_relationship": "예",
+      "relationship_type": "④",
+      "price_influence": "아니오"
+    }
+  ],
+  "restrictions": [
+    {
+      "has_restrictions": "아니오",
+      "has_price_conditions": "아니오"
+    }
+  ]
+}

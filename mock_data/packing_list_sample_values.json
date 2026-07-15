@@ -1,0 +1,30 @@
+{
+  "seller": "주식회사 한국무역",
+  "consignee": "Global Trading Co., Ltd.",
+  "departure_date": "2026/03/20",
+  "vessel_flight": "PACIFIC KING V.123",
+  "departure_place": "Busan, Korea",
+  "destination": "Los Angeles, USA",
+  "invoice_info": "CI-2026-0089 dated 2026/03/15",
+  "buyer": "",
+  "other_references": "PO-2026-000123",
+  "packing_details": [
+    {
+      "shipping_marks": "HANKOOK TRADE / LOS ANGELES / MADE IN KOREA / C/NO. 1-8",
+      "package_info": "8 CARTONS",
+      "goods_description": "무선 이어폰 (모델명: KE-100)",
+      "quantity_or_net_weight": "400 EA / N.W: 36.2 KG",
+      "gross_weight": 40,
+      "measurement": "0.68 CBM"
+    },
+    {
+      "shipping_marks": "HANKOOK TRADE / LOS ANGELES / MADE IN KOREA / C/NO. 9-10",
+      "package_info": "2 CARTONS",
+      "goods_description": "블루투스 스피커 (모델명: KE-200)",
+      "quantity_or_net_weight": "100 EA / N.W: 9.0 KG",
+      "gross_weight": 12,
+      "measurement": "0.17 CBM"
+    }
+  ],
+  "signature": "박대표"
+}
