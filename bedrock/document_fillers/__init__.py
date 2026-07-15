@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Callable, Dict
 
+from . import packing_list as _packing_list
 from . import simplified_export_declaration as _simplified_export_declaration
 
 # doc_type -> "최종본 생성용 문서/" 폴더 내 레이아웃 기준 docx 파일명.
@@ -45,4 +46,5 @@ REFERENCE_DOCX_FILENAMES: Dict[str, str] = {
 # filler가 아직 구현되지 않은 문서 타입은 여기에 등록하지 않는다.
 FILLERS: Dict[str, Callable] = {
     "simplified_export_declaration": _simplified_export_declaration.fill,
+    "packing_list": _packing_list.fill,
 }
