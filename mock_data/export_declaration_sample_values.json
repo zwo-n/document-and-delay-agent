@@ -1,0 +1,22 @@
+{
+  "declarant": "김수출",
+  "declaration_number": "12345-25-123456E",
+  "customs_division": "030-51",
+  "declaration_date": "2026/03/15",
+  "declaration_type": "H",
+  "cs_type": "A",
+  "export_agent": "주식회사 한국무역",
+  "exporter": "주식회사 한국무역",
+  "items": [
+    {
+      "item_name": "무선 이어폰",
+      "trade_name": "무선 이어폰 (모델명: KE-100)",
+      "model_spec": "KE-100, 블루투스 5.3, 색상: 블랙",
+      "ingredient": "플라스틱, 전자부품",
+      "quantity": 500,
+      "unit_price": 25.5,
+      "amount": 12750,
+      "hs_code": "8518.30-9000"
+    }
+  ]
+}

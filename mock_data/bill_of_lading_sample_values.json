@@ -1,0 +1,28 @@
+{
+  "shipper_exporter": "주식회사 한국무역\n서울특별시 강남구 테헤란로 123, 4층\nSEOUL, KOREA",
+  "consignee": "Global Trading Co., Ltd.\n456 Market Street, Los Angeles, CA 90001, USA",
+  "notify_party": "Global Trading Co., Ltd.\n456 Market Street, Los Angeles, CA 90001, USA",
+  "bl_number": "HKTBL-2026-000456",
+  "pre_carriage": "",
+  "place_of_receipt": "BUSAN, KOREA",
+  "vessel_name": "PACIFIC KING",
+  "voyage_number": "V.123",
+  "vessel_flag": "PANAMA",
+  "loading_port": "BUSAN, KOREA",
+  "discharge_port": "LOS ANGELES, USA",
+  "delivery_place": "LOS ANGELES, USA",
+  "final_destination": "LOS ANGELES, USA",
+  "cargo_details": [
+    {
+      "container_number": "HKTU4025871",
+      "seal_number": "SL-778812",
+      "package_details": "8 CARTONS",
+      "goods_description": "무선 이어폰 (모델명: KE-100)\n(400 EA)",
+      "gross_weight": "40 KGS",
+      "measurement": "0.68 CBM"
+    }
+  ],
+  "freight_charges": "AS ARRANGED",
+  "issue_details": "Seoul, Korea, 2026/03/20",
+  "original_bl_count": "3 (THREE)"
+}

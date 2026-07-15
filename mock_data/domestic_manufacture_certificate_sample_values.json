@@ -1,0 +1,59 @@
+{
+  "reference_number": "DMC-2026-0031",
+  "blanket_period": "2026/03/01 ~ 2027/02/28",
+  "supplier": {
+    "company_name": "주식회사 한국제조",
+    "business_registration_number": "345-67-89012",
+    "representative_name": "이제조",
+    "phone_number": "02-1234-5678",
+    "fax_number": "02-1234-5679",
+    "address": "경기도 화성시 산업로 45",
+    "email": "manufacturing@hankookmfg.co.kr"
+  },
+  "recipient": {
+    "company_name": "주식회사 한국무역",
+    "business_registration_number": "123-45-67890",
+    "representative_name": "박대표",
+    "phone_number": "02-9876-5432",
+    "fax_number": "02-9876-5433",
+    "address": "서울특별시 강남구 테헤란로 123, 4층",
+    "email": "export@hankooktrade.co.kr"
+  },
+  "goods_statements": [
+    {
+      "serial_number": 1,
+      "hs_code": "851830",
+      "description_specification": "무선 이어폰 (모델명: KE-100)",
+      "quantity_unit": "500 EA",
+      "value": 12750000,
+      "production_process": "부품 조립 및 검사",
+      "is_simplified_origin": "N"
+    }
+  ],
+  "material_statements": [
+    {
+      "goods_serial_number": 1,
+      "material_serial_number": 1,
+      "hs_code": "854231",
+      "is_originating_material": "Y",
+      "description_specification": "블루투스 칩셋",
+      "quantity_unit": "500 EA",
+      "value": 5000000,
+      "remarks": ""
+    },
+    {
+      "goods_serial_number": 1,
+      "material_serial_number": 2,
+      "hs_code": "850760",
+      "is_originating_material": "N",
+      "description_specification": "리튬이온 배터리",
+      "quantity_unit": "500 EA",
+      "value": 3000000,
+      "remarks": "수입 재료"
+    }
+  ],
+  "declarer": "이제조",
+  "title": "생산팀장",
+  "company_name_address": "주식회사 한국제조, 경기도 화성시 산업로 45",
+  "declaration_date": "2026/03/15"
+}
