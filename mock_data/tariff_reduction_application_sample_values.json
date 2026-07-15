@@ -1,0 +1,40 @@
+{
+  "import_declaration_number": "12345-26-1234567-8",
+  "declaration_date": "2026/03/20",
+  "applicant": "(상호) 한국무역상사 (성명) 김신청 (주소) 서울시 강남구 테헤란로 456 (통관고유부호) 12345678-1-23-4-56-7 (사업자등록번호) 123-45-67890",
+  "business_type": "전자제품 수입업",
+  "application_details": [
+    {
+      "application_type": "B",
+      "reduction_installment_code": "K01",
+      "hs_code": "8471300000",
+      "product_name": "휴대용 컴퓨터",
+      "specification": "노트북, 14인치, 무게 1.3kg",
+      "model_name": "NB-2026",
+      "serial_number": "SN-20260001",
+      "quantity": 100,
+      "declared_price": 50000,
+      "reduction_amount": 3000000,
+      "installation_location": "서울시 강남구 테헤란로 456 본사 사무실",
+      "purpose": "연구개발용",
+      "post_management_customs": "서울세관"
+    },
+    {
+      "application_type": "D",
+      "reduction_installment_code": "K02",
+      "hs_code": "8517620000",
+      "product_name": "무선 통신 장비",
+      "specification": "라우터, 기업용",
+      "model_name": "RT-500",
+      "serial_number": "SN-20260002",
+      "quantity": 50,
+      "declared_price": 20000,
+      "reduction_amount": 1200000,
+      "installation_location": "부산시 해운대구 센텀로 10 지사",
+      "purpose": "업무용 통신망 구축",
+      "post_management_customs": "부산세관"
+    }
+  ],
+  "approval_date": "2026/03/25",
+  "handler": "이담당"
+}
