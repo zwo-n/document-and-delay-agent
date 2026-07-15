@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import Callable, Dict
 
 from . import packing_list as _packing_list
+from . import price_declaration as _price_declaration
 from . import simplified_export_declaration as _simplified_export_declaration
 
 # doc_type -> "최종본 생성용 문서/" 폴더 내 레이아웃 기준 docx 파일명.
@@ -47,4 +48,5 @@ REFERENCE_DOCX_FILENAMES: Dict[str, str] = {
 FILLERS: Dict[str, Callable] = {
     "simplified_export_declaration": _simplified_export_declaration.fill,
     "packing_list": _packing_list.fill,
+    "price_declaration": _price_declaration.fill,
 }
