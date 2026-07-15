@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { createSession, uploadDocument } from '../api/client';
+import { createSession } from '../api/client';
 import type { WorkflowSessionCreateData } from '../types';
 
-const DOCUMENT_TYPE_OPTIONS = ['Commercial Invoice', 'Packing List', 'Certificate of Origin', 'Manufacturer Certificate', '기타'];
-
-export default function Step1BasicInfoPage() {
+/**
+ * "입력하기"를 선택했을 때 보여주는 화면. 기존 Step1BasicInfoPage에서
+ * 서류 업로드 섹션을 제외한 기본정보 폼만 분리했다. 업로드는 별도 UploadPage(/create/upload)에서 처리한다.
+ */
+export default function InputFormPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState<WorkflowSessionCreateData>({
     title: '', exportCountry: '', importCountry: '', itemName: '', hsCode: '',
@@ -16,15 +18,9 @@ export default function Step1BasicInfoPage() {
   // 수출자/수입자 정보는 백엔드에 JSON 문자열로 저장되므로, 입력은 이름/주소/연락처로 따로 받고 제출 시 합친다.
   const [exporter, setExporter] = useState({ name: '', address: '', contact: '' });
   const [importer, setImporter] = useState({ name: '', address: '', contact: '' });
-  const [files, setFiles] = useState<{ file: File; documentType: string }[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   const update = (key: keyof WorkflowSessionCreateData, value: any) => setForm((prev) => ({ ...prev, [key]: value }));
-
-  const addFile = (file: File) => setFiles((prev) => [...prev, { file, documentType: DOCUMENT_TYPE_OPTIONS[0] }]);
-  const removeFile = (idx: number) => setFiles((prev) => prev.filter((_, i) => i !== idx));
-  const updateFileType = (idx: number, documentType: string) =>
-    setFiles((prev) => prev.map((f, i) => (i === idx ? { ...f, documentType } : f)));
 
   const handleSubmit = async () => {
     if (!form.title || !form.exportCountry || !form.importCountry || !form.itemName) {
@@ -39,13 +35,7 @@ export default function Step1BasicInfoPage() {
         importerInfo: importer.name || importer.address || importer.contact ? JSON.stringify(importer) : '',
       };
       const res = await createSession(payload);
-      const sessionId = res.data.sessionId;
-
-      for (const { file, documentType } of files) {
-        await uploadDocument(sessionId, file, documentType);
-      }
-
-      navigate(`/sessions/${sessionId}/progress`);
+      navigate(`/sessions/${res.data.sessionId}/progress`);
     } catch (e) {
       console.error(e);
       alert('세션 생성에 실패했습니다.');
@@ -56,7 +46,10 @@ export default function Step1BasicInfoPage() {
 
   return (
     <div style={{ maxWidth: 720, margin: '0 auto', padding: 24 }}>
-      <h2 style={{ marginBottom: 16 }}>Step 1. 기본정보 입력 + 서류 업로드</h2>
+      <div style={{ marginBottom: 16 }}>
+        <span onClick={() => navigate('/create')} style={backLink}>← 시작 방식 다시 선택</span>
+      </div>
+      <h2 style={{ marginBottom: 16 }}>정보 입력해서 서류 생성하기</h2>
 
       <section style={card}>
         <h3 style={sectionTitle}>기본정보</h3>
@@ -110,30 +103,6 @@ export default function Step1BasicInfoPage() {
         </div>
       </section>
 
-      <section style={card}>
-        <h3 style={sectionTitle}>현재 준비한 서류 업로드</h3>
-        <input type="file" onChange={(e) => e.target.files?.[0] && addFile(e.target.files[0])} />
-        {files.length > 0 && (
-          <table style={{ width: '100%', marginTop: 12, borderCollapse: 'collapse' }}>
-            <tbody>
-              {files.map((f, idx) => (
-                <tr key={idx} style={{ borderBottom: '1px solid #eee' }}>
-                  <td style={{ padding: '6px 4px', fontSize: 13 }}>{f.file.name}</td>
-                  <td style={{ padding: '6px 4px' }}>
-                    <select value={f.documentType} onChange={(e) => updateFileType(idx, e.target.value)} style={{ fontSize: 12 }}>
-                      {DOCUMENT_TYPE_OPTIONS.map((t) => <option key={t} value={t}>{t}</option>)}
-                    </select>
-                  </td>
-                  <td style={{ padding: '6px 4px' }}>
-                    <button onClick={() => removeFile(idx)} style={{ fontSize: 12, color: '#c62828', background: 'none', border: 'none', cursor: 'pointer' }}>삭제</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-
       <button onClick={handleSubmit} disabled={submitting} style={primaryBtn}>
         {submitting ? '처리 중...' : 'Document Agent 실행 →'}
       </button>
@@ -150,6 +119,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+const backLink: React.CSSProperties = { fontSize: 13, color: '#1a237e', textDecoration: 'underline', cursor: 'pointer' };
 const card: React.CSSProperties = { background: 'white', borderRadius: 8, padding: 20, marginBottom: 20, boxShadow: '0 1px 3px rgba(0,0,0,0.08)' };
 const sectionTitle: React.CSSProperties = { fontSize: 15, marginBottom: 14 };
 const grid2: React.CSSProperties = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 };

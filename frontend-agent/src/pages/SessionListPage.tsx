@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { listSessions, getSessionDetail } from '../api/client';
-import type { WorkflowSessionSummary, WorkflowSessionDetail } from '../types';
+import type { WorkflowSessionSummary } from '../types';
+import { resolveResumePath } from '../utils/resolveResumePath';
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
   draft: { label: '작성 중', color: '#616161', bg: '#eeeeee' },
@@ -42,7 +43,7 @@ export default function SessionListPage() {
     <div style={{ maxWidth: 1000, margin: '32px auto', padding: '0 24px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
         <h2>수출 건 목록</h2>
-        <button onClick={() => navigate('/new')} style={btnPrimary}>+ 새 수출 건 생성</button>
+        <button onClick={() => navigate('/create')} style={btnPrimary}>+ 새 수출 건 생성</button>
       </div>
 
       {loading ? (
@@ -108,15 +109,6 @@ export default function SessionListPage() {
       )}
     </div>
   );
-}
-
-/** 상세 플래그를 보고 어느 화면으로 이어서 진행할지 결정한다. */
-function resolveResumePath(sessionId: string, detail: WorkflowSessionDetail): string {
-  if (detail.reportAvailable) return `/sessions/${sessionId}/report`;
-  if (detail.predictionAvailable) return `/sessions/${sessionId}/prediction`;
-  if (detail.hasReviewedIssues) return `/sessions/${sessionId}/review`;
-  if (detail.documentCount > 0) return `/sessions/${sessionId}/progress`;
-  return `/sessions/${sessionId}/progress`;
 }
 
 const btnPrimary: React.CSSProperties = { padding: '10px 20px', background: '#1a237e', color: 'white', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 14, fontWeight: 600 };

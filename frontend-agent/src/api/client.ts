@@ -4,6 +4,7 @@ import type {
   ReviewResult, PredictionResult, FinalReport,
   WorkflowSessionSummary, WorkflowSessionDetail, FieldEdit,
   CustomsHistory, CustomsHistoryInput,
+  AgentRequest, AgentResponse,
 } from '../types';
 
 const API_BASE = (import.meta as any).env?.VITE_API_URL || 'http://localhost:8000/api';
@@ -80,3 +81,13 @@ export const createCustomsHistory = (sessionId: string, data: CustomsHistoryInpu
 
 export const getCustomsHistory = (sessionId: string) =>
   api.get<CustomsHistory | null>(`/workflow/sessions/${sessionId}/customs-history`);
+
+// === 문서 검색 (Document Agent의 KNOWLEDGE_SEARCH Tool을 RAG 검색창으로 사용) ===
+
+/**
+ * 자연어 질의를 Document Agent에 보낸다. documentType을 비워두면 Agent가
+ * KNOWLEDGE_SEARCH Tool만 선택해서 Knowledge Base(Bedrock KB + 규칙 기반 검색)를
+ * 검색하고, 근거 조각들을 response.references에 담아 돌려준다.
+ */
+export const searchKnowledgeBase = (query: string) =>
+  api.post<AgentResponse>('/agent/document', { message: query } as AgentRequest);
