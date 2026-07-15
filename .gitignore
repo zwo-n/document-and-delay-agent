@@ -18,6 +18,14 @@ output/
 extracted/
 generated/
 
+# 루트에 만드는 일회성 조사/디버그 스크립트 (표 구조 확인용 등).
+# 필요한 로직은 완료 후 bedrock/document_fillers/ 등 정식 코드로 옮기고,
+# 이 파일들 자체는 저장소에 남기지 않는다.
+/_check_*.py
+/_survey_*.py
+/_verify_*.py
+/_dump_*.py
+
 # Node
 frontend/node_modules/
 frontend/dist/
