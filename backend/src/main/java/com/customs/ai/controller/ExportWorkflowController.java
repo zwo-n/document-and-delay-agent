@@ -1,9 +1,11 @@
 package com.customs.ai.controller;
 
-import com.customs.ai.agent.ExportWorkflowOrchestrator;
+import com.customs.ai.agent.BedrockAgentWorkflowOrchestrator;
+import com.customs.ai.agent.LegacyExportWorkflowOrchestrator;
 import com.customs.ai.agent.PredictionAgentOrchestrator;
 import com.customs.ai.agent.WorkflowSession;
 import com.customs.ai.agent.WorkflowSessionStore;
+import com.customs.ai.aws.BedrockAgentRuntimeClientWrapper;
 import com.customs.ai.dto.workflow.*;
 import com.customs.ai.model.Project;
 import com.customs.ai.model.ProjectDocument;
@@ -47,7 +49,9 @@ public class ExportWorkflowController {
 
     private final ProjectService projectService;
     private final DocumentService documentService;
-    private final ExportWorkflowOrchestrator workflowOrchestrator;
+    private final LegacyExportWorkflowOrchestrator legacyWorkflowOrchestrator;
+    private final BedrockAgentWorkflowOrchestrator bedrockAgentWorkflowOrchestrator;
+    private final BedrockAgentRuntimeClientWrapper agentClient;
     private final PredictionAgentOrchestrator predictionOrchestrator;
     private final ReportService reportService;
     private final NotificationService notificationService;
@@ -57,7 +61,9 @@ public class ExportWorkflowController {
 
     public ExportWorkflowController(ProjectService projectService,
                                      DocumentService documentService,
-                                     ExportWorkflowOrchestrator workflowOrchestrator,
+                                     LegacyExportWorkflowOrchestrator legacyWorkflowOrchestrator,
+                                     BedrockAgentWorkflowOrchestrator bedrockAgentWorkflowOrchestrator,
+                                     BedrockAgentRuntimeClientWrapper agentClient,
                                      PredictionAgentOrchestrator predictionOrchestrator,
                                      ReportService reportService,
                                      NotificationService notificationService,
@@ -66,13 +72,26 @@ public class ExportWorkflowController {
                                      HistoryService historyService) {
         this.projectService = projectService;
         this.documentService = documentService;
-        this.workflowOrchestrator = workflowOrchestrator;
+        this.legacyWorkflowOrchestrator = legacyWorkflowOrchestrator;
+        this.bedrockAgentWorkflowOrchestrator = bedrockAgentWorkflowOrchestrator;
+        this.agentClient = agentClient;
         this.predictionOrchestrator = predictionOrchestrator;
         this.reportService = reportService;
         this.notificationService = notificationService;
         this.sessionStore = sessionStore;
         this.s3StorageService = s3StorageService;
         this.historyService = historyService;
+    }
+
+    /**
+     * {@code aws.bedrock.agent.enabled=true}이고 Bedrock Agent 리소스(agent-id/agent-alias-id)가
+     * 설정되어 있으면 새 Bedrock Agent 기반 실행부를 쓰고, 그렇지 않으면
+     * {@link LegacyExportWorkflowOrchestrator}(고정 파이프라인)로 fallback한다.
+     * 이 메서드가 이 컨트롤러에서 유일한 분기점이라, frontend-agent가 호출하는
+     * API 계약({@code POST /api/workflow/sessions/{sessionId}/start} 등)은 전혀 바뀌지 않는다.
+     */
+    private boolean useBedrockAgent() {
+        return agentClient.isEnabled();
     }
 
     // === 첫 화면: 세션(수출 건) 목록 ===
@@ -133,7 +152,9 @@ public class ExportWorkflowController {
     @GetMapping("/{sessionId}/review")
     public ReviewResultResponse getReview(@PathVariable String sessionId) {
         getProjectOrThrow(sessionId);
-        return workflowOrchestrator.buildReviewFromStoredData(sessionId);
+        return useBedrockAgent()
+                ? bedrockAgentWorkflowOrchestrator.buildReviewFromStoredData(sessionId)
+                : legacyWorkflowOrchestrator.buildReviewFromStoredData(sessionId);
     }
 
     // === Step1: 기본정보 입력 ===
@@ -272,7 +293,9 @@ public class ExportWorkflowController {
     @PostMapping("/{sessionId}/start")
     public ReviewResultResponse start(@PathVariable String sessionId) {
         getProjectOrThrow(sessionId);
-        return workflowOrchestrator.runDocumentReview(sessionId);
+        return useBedrockAgent()
+                ? bedrockAgentWorkflowOrchestrator.runDocumentReview(sessionId)
+                : legacyWorkflowOrchestrator.runDocumentReview(sessionId);
     }
 
     // === Step2-1: 수정 후 재검토 ===
@@ -282,7 +305,9 @@ public class ExportWorkflowController {
         getProjectOrThrow(sessionId);
         Map<String, String> updates = request != null ? request.getUpdatedDocumentContents() : null;
         List<FieldEdit> fieldEdits = request != null ? request.getFieldEdits() : null;
-        return workflowOrchestrator.reviseAndReReview(sessionId, updates, fieldEdits);
+        return useBedrockAgent()
+                ? bedrockAgentWorkflowOrchestrator.reviseAndReReview(sessionId, updates, fieldEdits)
+                : legacyWorkflowOrchestrator.reviseAndReReview(sessionId, updates, fieldEdits);
     }
 
     // === Step2-2 -> Step3: 그대로 진행 (Prediction Agent) ===

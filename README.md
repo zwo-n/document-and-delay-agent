@@ -20,96 +20,125 @@
 
 ## 실행 방법
 
-### 백엔드
+> **frontend-agent가 메인 UI다.** 구 `frontend/`(React, FastAPI 시절 화면)는 더 이상 메인
+> 실행 경로가 아니며, 새 기능은 여기에 추가하지 않는다. 백엔드도 FastAPI가 아니라
+> Spring Boot(Java, Gradle)로 전환되어 있다.
+
+### 백엔드 (Spring Boot)
 
 ```bash
 cd backend
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
+./gradlew bootRun
 ```
 
-API 문서: http://localhost:8000/docs
+기본 포트: http://localhost:8000 (`backend/src/main/resources/application.properties`의 `server.port`)
 
-### 프론트엔드
+### 프론트엔드 (frontend-agent, 메인 UI)
 
 ```bash
-cd frontend
+cd frontend-agent
 npm install
-npm start
+npm run dev
 ```
 
-접속: http://localhost:3000
+`frontend-agent/src/api/client.ts`가 `/api/workflow/sessions/**`(Step1~4 워크플로우)와
+`/api/agent/document`(레거시, Knowledge Base 자유질의 검색창에서만 사용)를 호출한다.
+
+### 구 프론트엔드 (frontend/, legacy)
+
+`project/frontend`는 더 이상 메인 앱이 아니다. 아직 완전히 제거하지 않은 이유는 일부
+구 화면(`/api/agent/document` 기반 문서생성/검토 버튼)이 남아있어서일 뿐이며, 새로운
+빌드/배포 파이프라인에서는 `frontend-agent`만 대상으로 한다.
 
 ## 폴더 구조
 
 ```
-/backend
-  main.py                         # FastAPI 엔트리포인트
-  /src
-    /models                       # SQLAlchemy 모델 (8개 엔티티)
-    /providers                    # Provider 인터페이스 + Mock 구현
-      ai_provider.py              # → Amazon Bedrock
-      mock_ai_provider.py
-      ocr_provider.py             # → Amazon Textract
-      mock_ocr_provider.py
-      regulation_search_provider.py  # → Bedrock KB + OpenSearch
-      local_regulation_search_provider.py
-      notification_provider.py    # → Amazon SNS
-      mock_notification_provider.py
-    /services                     # 비즈니스 로직 (8개 서비스)
-    /routes                       # API 라우터
-    /data/regulations             # 로컬 규정 데이터 (JSON)
-    dependencies.py               # 의존성 주입 (Provider 교체 지점)
+/backend                          # Spring Boot (Java 17 + Gradle)
+  build.gradle
+  /src/main/java/com/customs/ai
+    /controller                   # REST API
+      ExportWorkflowController.java   # /api/workflow/sessions/** (frontend-agent 메인 흐름)
+      AgentStreamController.java      # SSE 진행 로그 스트림
+      AgentToolsController.java       # /api/agent-tools/** (Bedrock Agent Action Group adapter)
+      DocumentAgentController.java    # [LEGACY] /api/agent/document (구 frontend 전용)
+    /agent
+      BedrockAgentWorkflowOrchestrator.java   # 신규: 실제 Amazon Bedrock Agent 기반 실행부
+      LegacyExportWorkflowOrchestrator.java   # [LEGACY] 고정 파이프라인 fallback
+      DocumentAgentOrchestrator.java          # [LEGACY] 구 frontend 자연어 단발 요청용
+      PredictionAgentOrchestrator.java        # 지연 위험도 예측
+    /tool                          # KnowledgeSearchTool/OCRTool/ValidationTool/... (Bedrock Agent와
+                                    # LegacyExportWorkflowOrchestrator 양쪽에서 공통 재사용)
+    /aws                           # BedrockConverseClient/BedrockKnowledgeBaseClient/
+                                    # BedrockAgentRuntimeClientWrapper(InvokeAgent)
+    /service, /repository, /model, /dto, /event, /provider, /knowledgebase
+  /src/main/resources
+    application.properties
+    bedrock-agent/                 # action-group-openapi.yaml, agent-instruction.md
+                                    # (실제 Bedrock Agent 리소스 생성 시 이 두 파일을 등록)
 
-/frontend
+/frontend-agent                    # 메인 UI (React + Vite + TypeScript)
   /src
-    /pages                        # 페이지 컴포넌트 (8개 단계)
-    /api/client.ts                # Axios API 클라이언트
-    /types/index.ts               # TypeScript 타입 정의
+    /pages                         # Step1~4 워크플로우 페이지
+    /api/client.ts, /api/sse.ts    # REST + SSE 클라이언트
+    /types/index.ts
+
+/frontend                          # [LEGACY] 구 UI, 새 기능 추가 대상 아님
+
+/bedrock                           # Python 문서 생성기 (generate_document.py 등, 아래 섹션 참고)
+  document_fillers/                # 문서 타입별 docx 채우기 함수
 ```
 
-## Mock Provider 설명
+## Agent 실행 아키텍처 (Bedrock Agent vs Legacy)
 
-모든 외부 서비스는 Provider 인터페이스로 추상화되어 있으며, MVP에서는 Mock/Local 구현을 사용합니다.
+frontend-agent가 `POST /api/workflow/sessions/{sessionId}/start`를 호출하면,
+`ExportWorkflowController`가 `aws.bedrock.agent.enabled` 설정값에 따라 둘 중 하나로 위임한다.
 
-| Provider | Mock 동작 | 실제 AWS 서비스 |
-|----------|----------|----------------|
-| AIProvider | 규칙 기반 문서 생성 | Amazon Bedrock (Claude 등) |
-| OCRProvider | 샘플 텍스트 반환 | Amazon Textract |
-| RegulationSearchProvider | 로컬 JSON 검색 | Bedrock KB + OpenSearch Serverless |
-| NotificationProvider | 콘솔 로그 출력 | Amazon SNS |
+| `aws.bedrock.agent.enabled` | 실행부 | 동작 방식 |
+|---|---|---|
+| `true` (Agent 리소스 준비됨) | `BedrockAgentWorkflowOrchestrator` | 실제 Amazon Bedrock Agent에 `InvokeAgent`로 지시를 보내고, Agent가 `returnControl`로 요청하는 액션을 그때그때 실행한다. Agent가 액션 실행 결과를 보고 다음 액션을 스스로 선택한다. |
+| `false` (기본값) | `LegacyExportWorkflowOrchestrator` | OCR → 필요서류 확인 → 누락서류 생성 → 전체검증 → 문서간비교를 Java 코드로 고정된 순서로 실행한다. |
 
-## AWS 서비스로 확장하는 방법
+두 경로 모두 동일한 Tool 구현(`KnowledgeSearchTool`/`OCRTool`/`ValidationTool`/
+`ConsistencyValidationTool`/`GenerateDocumentTool`/`PythonDocumentGeneratorTool`/`StorageTool`)을
+재사용한다. Bedrock Agent는 Java Bean을 직접 호출할 수 없으므로, `AgentToolsController`
+(`/api/agent-tools/**`)가 그 Tool들을 REST로 감싸는 Action Group adapter 역할을 한다.
 
-1. `backend/src/dependencies.py` 파일을 열어 Mock Provider를 실제 AWS Provider로 교체
-2. 각 Provider 파일의 주석에 교체 방법이 명시되어 있음
+**실제 Bedrock Agent를 활성화하려면:**
+1. AWS 콘솔(또는 CLI)에서 Bedrock Agent를 생성하고, `backend/src/main/resources/bedrock-agent/agent-instruction.md`를 Instruction으로 등록한다.
+2. `action-group-openapi.yaml`을 Action Group으로 등록한다. 이 서버가 인터넷에서 접근 가능한 주소(API Gateway/ALB 등)에 있어야 Agent가 콜백할 수 있다.
+3. 발급된 agent-id/agent-alias-id를 `application.properties`의 `aws.bedrock.agent.agent-id`/`agent-alias-id`에 채우고 `aws.bedrock.agent.enabled=true`로 설정한다.
 
-```python
-# dependencies.py 에서 교체 예시:
-# from src.providers.mock_ai_provider import MockAIProvider
-from src.providers.bedrock_ai_provider import BedrockAIProvider  # 새로 구현
+Agent 리소스가 아직 없으면 `aws.bedrock.agent.enabled=false`(기본값)로 두면 되며, 이 경우
+`LegacyExportWorkflowOrchestrator`가 그대로 동작한다 (frontend-agent API 계약은 변하지 않음).
 
-ai_provider = BedrockAIProvider(model_id="anthropic.claude-3-sonnet")
-```
+## Provider 설명
 
-### AWS 매핑 전체
+외부 서비스는 Provider 인터페이스(`backend/src/main/java/com/customs/ai/provider`)로
+추상화되어 있으며, `ai.provider`/`ocr.provider`/`regulation.provider` 설정값(mock/bedrock/kb)으로
+Mock과 실제 AWS 연동을 전환한다.
+
+| Provider | 실제 AWS 서비스 |
+|----------|----------------|
+| AIProvider (BedrockAIProvider) | Amazon Bedrock (Claude, Converse API) |
+| OCRProvider (BedrockConverseOCRProvider) | Bedrock Converse (비전 모델) |
+| RegulationSearchProvider / RegulationTextProvider | Bedrock Knowledge Base (`aws.bedrock.knowledge-base-id`) |
+| S3StorageService | Amazon S3 (원본/생성문서/보고서) |
+| ProjectRepository/DocumentRepository/PredictionRepository | Amazon DynamoDB |
+| Bedrock Agent 실행부 | Amazon Bedrock Agent Runtime (`InvokeAgent`, 위 "Agent 실행 아키텍처" 참고) |
+
+### AWS 서비스 매핑 전체
 
 | 기능 | AWS 서비스 |
 |------|-----------|
-| 사용자 인증 | Amazon Cognito |
-| 원본서류 저장 | Amazon DynamoDB (400KB 아이템 제한 주의, 대용량 시 별도 저장소 검토) |
-| OCR | Amazon Textract (Agent가 아닌 일반 Process로 호출) |
-| 규정 검색 (RAG) | Bedrock Knowledge Base + OpenSearch Serverless |
-| 문서 작성/검토/보고서 AI | Amazon Bedrock Foundation Models (Compliance Agent로 통합) |
+| 문서/이력 저장 | Amazon DynamoDB (Projects/Documents/Predictions 테이블) |
+| 원본·생성문서·보고서 저장 | Amazon S3 |
+| OCR | Amazon Bedrock Converse (비전 모델) |
+| 규정 검색 (RAG) | Amazon Bedrock Knowledge Base |
+| 문서 작성/검토/보고서 AI | Amazon Bedrock Foundation Models (Converse API) |
+| Agent 실행부 (신규) | Amazon Bedrock Agent Runtime (`InvokeAgent` + Action Group) |
 | 안전한 응답 제어 | Amazon Bedrock Guardrails |
-| 이력 저장 | Amazon DynamoDB |
-| 지연 예측 고도화 | Amazon SageMaker (현재는 규칙 기반 Process) |
-| 완료 알림 | Amazon SNS |
-| 로그/모니터링 | Amazon CloudWatch |
-
-> 상세 아키텍처(에이전트 통합, 배치 흐름 등)는 [docs/architecture.md](docs/architecture.md) 참고.
+| 지연 예측 | 규칙 기반 스코어링 + Bedrock Knowledge Base(RAG) + Bedrock FM 종합판단 |
+| 로그/모니터링 | Amazon CloudWatch Logs (`AgentEventPublisher`가 구조화된 JSON 로그 발행) |
 
 ## 데모 시나리오 (한국 → 일본 화장품 수출)
 
@@ -126,10 +155,12 @@ ai_provider = BedrockAIProvider(model_id="anthropic.claude-3-sonnet")
 
 ## 기술 스택
 
-- **Frontend**: React 18 + TypeScript + React Router
-- **Backend**: Spring Boot (Java) + JPA
-- **Database**: H2 (개발), DynamoDB (운영 전환 가능)
-- **원본서류 저장**: 로컬 uploads/ (개발), DynamoDB (운영 전환 대상, S3 아님)
+- **Frontend (메인)**: frontend-agent - React 18 + TypeScript + Vite + React Router
+- **Frontend (legacy)**: frontend - React 18 + TypeScript (새 기능 추가 대상 아님)
+- **Backend**: Spring Boot 3 (Java 17) + Gradle
+- **Database**: Amazon DynamoDB (Enhanced Client)
+- **Storage**: Amazon S3 (원본/생성문서/보고서)
+- **AI**: Amazon Bedrock (Converse API, Knowledge Base, Agent Runtime)
 
 ## 샘플 규정 데이터
 

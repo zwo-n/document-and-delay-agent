@@ -18,11 +18,18 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Document Agent의 두뇌.
+ * [LEGACY] 구 frontend(project/frontend)의 자연어 단발 요청 전용 진입점.
  *
- * <p>하나의 Document Agent가 문서 생성, OCR, 검증, Cross Document Validation을
- * 모두 수행한다는 요구사항에 따라, 이 클래스는 사용자의 자연어 요청을 보고
- * {@link ToolName} 중 어떤 것을 어떤 순서로 실행할지 스스로 결정한다
+ * <p><b>새 frontend-agent 메인 워크플로우에서는 사용하지 않는다.</b> frontend-agent는
+ * {@code /api/workflow/sessions/**}({@link com.customs.ai.controller.ExportWorkflowController})만
+ * 호출하며, 그 요청은 {@link BedrockAgentWorkflowOrchestrator}(또는 feature flag가 꺼져있으면
+ * {@link LegacyExportWorkflowOrchestrator})로 처리된다. 이 클래스는 구 frontend가 계속 쓰고
+ * 있는 {@code /api/agent/document} 엔드포인트({@link com.customs.ai.controller.DocumentAgentController})
+ * 뒤에서만 호출되며, 삭제하지 않고 legacy 경로로만 유지한다.
+ *
+ * <p>이하는 원래 설계 설명이다. 하나의 Document Agent가 문서 생성, OCR, 검증,
+ * Cross Document Validation을 모두 수행한다는 요구사항에 따라, 이 클래스는 사용자의
+ * 자연어 요청을 보고 {@link ToolName} 중 어떤 것을 어떤 순서로 실행할지 스스로 결정한다
  * (Tool Calling 구조).
  *
  * <p>라우팅은 2단계로 이루어진다:

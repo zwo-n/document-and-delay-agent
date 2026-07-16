@@ -1,5 +1,6 @@
 package com.customs.ai.service;
 
+import com.customs.ai.aws.BedrockKnowledgeBaseClient;
 import com.customs.ai.model.Prediction;
 import com.customs.ai.model.Project;
 import com.customs.ai.model.ProjectDocument;
@@ -44,6 +45,7 @@ public class RiskPredictionService {
 
     private final AIProvider aiProvider;
     private final HskRelatedLawsProvider hskRelatedLawsProvider;
+    private final BedrockKnowledgeBaseClient knowledgeBaseClient;
     private final DocumentRepository documentRepository;
     private final ProjectRepository projectRepository;
     private final PredictionRepository predictionRepository;
@@ -54,11 +56,13 @@ public class RiskPredictionService {
 
     public RiskPredictionService(AIProvider aiProvider,
                                   HskRelatedLawsProvider hskRelatedLawsProvider,
+                                  BedrockKnowledgeBaseClient knowledgeBaseClient,
                                   DocumentRepository documentRepository,
                                   ProjectRepository projectRepository,
                                   PredictionRepository predictionRepository) {
         this.aiProvider = aiProvider;
         this.hskRelatedLawsProvider = hskRelatedLawsProvider;
+        this.knowledgeBaseClient = knowledgeBaseClient;
         this.documentRepository = documentRepository;
         this.projectRepository = projectRepository;
         this.predictionRepository = predictionRepository;
@@ -197,6 +201,20 @@ public class RiskPredictionService {
             int ruleScore, String ruleLevel, List<String> ruleReasons,
             boolean isCustomsTarget, List<String> relatedLaws, int missingDocCount) {
 
+        // ③ KB(Knowledge Base) 검색: HS코드/국가 기반으로 관련 규제·인허가 요건 조회 (RAG)
+        // KB에는 법령/규정/필요서류/인증 요건 등이 저장돼 있으므로, 해당 품목·국가의
+        // 규제 조건을 가져와서 FM이 "이 규제 때문에 지연 가능성이 있다"고 판단할 수 있게 한다.
+        String kbQuery = String.format("%s %s 수출 규제 요건 필수 인증 서류 제출 조건",
+                project.getItem() != null ? project.getItem() : "",
+                project.getCountry() != null ? project.getCountry() : "");
+        if (project.getHsCode() != null && !project.getHsCode().isBlank()) {
+            kbQuery = "HS " + project.getHsCode() + " " + kbQuery;
+        }
+        List<String> kbResults = knowledgeBaseClient.retrieve(kbQuery, 3);
+        String kbContext = kbResults.isEmpty()
+                ? "(관련 규정 검색 결과 없음)"
+                : String.join("\n---\n", kbResults);
+
         StringBuilder sb = new StringBuilder();
         sb.append("당신은 수출입 통관 지연 위험도를 예측하는 전문가입니다.\n");
         sb.append("아래 수출 건 정보와 검증 결과를 종합하여 지연 위험도를 판단하세요.\n\n");
@@ -209,6 +227,11 @@ public class RiskPredictionService {
             sb.append(String.format("\n=== 세관장확인 대상 ===\n- 관련법령: %s\n- 미제출 서류: %d건\n",
                     String.join(", ", relatedLaws), missingDocCount));
         }
+
+        // KB 검색 결과를 참고자료로 포함 (규제 요건/인증 조건 → 지연 가능성 판단 근거)
+        sb.append("\n=== 관련 규제 요건 (Knowledge Base 검색 결과) ===\n");
+        sb.append(kbContext);
+        sb.append("\n");
 
         sb.append("\n=== 출력 형식 (JSON만 반환) ===\n");
         sb.append("{\"risk_level\":\"low|medium|high\",\"risk_score\":0-100,\"reasons\":[\"사유1\",\"사유2\"],\"recommendations\":[\"권고1\"]}\n");

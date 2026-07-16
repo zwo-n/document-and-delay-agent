@@ -30,6 +30,10 @@ dependencies {
     implementation "software.amazon.awssdk:sts:${awsSdkVersion}"
     implementation "software.amazon.awssdk:bedrockruntime:${awsSdkVersion}"
     implementation "software.amazon.awssdk:bedrockagentruntime:${awsSdkVersion}"
+    // Bedrock Agent Runtime의 InvokeAgent는 이벤트 스트림 응답이라 동기 클라이언트에는 없고
+    // BedrockAgentRuntimeAsyncClient(비동기)로만 호출할 수 있다. 비동기 클라이언트는 별도의
+    // SdkAsyncHttpClient 구현체가 클래스패스에 있어야 동작하므로 netty-nio-client를 추가한다.
+    implementation "software.amazon.awssdk:netty-nio-client:${awsSdkVersion}"
 
     // PDF 텍스트/이미지 판별 (Document Agent OCRTool: text PDF vs image PDF 구분)
     implementation 'org.apache.pdfbox:pdfbox:2.0.31'

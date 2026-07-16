@@ -23,19 +23,26 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * 전체 서류 준비 워크플로우(Step1 이후, Step2 전체)를 시퀀싱하는 Orchestrator.
+ * [LEGACY] 고정 파이프라인 방식의 Step2 실행부.
  *
- * <p>{@link com.customs.ai.agent.DocumentAgentOrchestrator}(기존, 자연어 요청 1건 -> Tool 선택 -> 1회 실행)와
- * 달리, 이 Orchestrator는 "업로드된 문서 여러 개를 순회하며 OCR -> KB검색 -> 누락서류생성 ->
- * 전체검증 -> 문서간비교"를 고정된 순서로 수행하는 다단계 워크플로우 전담이다.
- * 기존 DocumentAgentOrchestrator를 호출하지 않지만, 그 안에서 쓰던 하위 Tool 6종
- * (KnowledgeSearchTool/GenerateDocumentTool/OCRTool/ValidationTool/ConsistencyValidationTool/StorageTool)과
- * 기존 DocumentService(추천 로직)를 그대로 재사용한다 - Tool/Service 코드는 무변경.
+ * <p><b>이 클래스는 더 이상 메인 실행 경로가 아니다.</b> {@code aws.bedrock.agent.enabled=true}일
+ * 때는 {@link BedrockAgentWorkflowOrchestrator}(실제 Amazon Bedrock Agent 기반, Agent가
+ * action 실행 결과를 보고 다음 action을 스스로 선택)가 대신 사용된다. 이 클래스는
+ * {@code aws.bedrock.agent.enabled=false}이거나 Bedrock Agent 리소스가 아직 준비되지 않은
+ * 환경을 위한 롤백/fallback 경로로만 유지된다 - {@link com.customs.ai.controller.ExportWorkflowController}가
+ * 이 두 Orchestrator 중 어느 것을 쓸지 feature flag로 분기한다.
+ *
+ * <p>"업로드된 문서 여러 개를 순회하며 OCR -> KB검색 -> 누락서류생성 -> 전체검증 -> 문서간비교"를
+ * Java 코드로 고정된 순서로 수행한다 (Agent가 판단하는 게 아니라 이 클래스가 순서를 하드코딩함).
+ * 기존 Tool 6종(KnowledgeSearchTool/GenerateDocumentTool/OCRTool/ValidationTool/
+ * ConsistencyValidationTool/StorageTool)과 DocumentService(추천 로직)를 그대로 재사용하며,
+ * 이 Tool들은 {@link BedrockAgentWorkflowOrchestrator} 경로에서도 Action Group adapter
+ * ({@link com.customs.ai.controller.AgentToolsController})를 통해 동일하게 재사용된다.
  */
 @Component
-public class ExportWorkflowOrchestrator {
+public class LegacyExportWorkflowOrchestrator {
 
-    private static final Logger log = LoggerFactory.getLogger(ExportWorkflowOrchestrator.class);
+    private static final Logger log = LoggerFactory.getLogger(LegacyExportWorkflowOrchestrator.class);
 
     private final ProjectRepository projectRepository;
     private final DocumentRepository documentRepository;
@@ -53,7 +60,7 @@ public class ExportWorkflowOrchestrator {
     private final AgentEventPublisher events;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public ExportWorkflowOrchestrator(ProjectRepository projectRepository,
+    public LegacyExportWorkflowOrchestrator(ProjectRepository projectRepository,
                                        DocumentRepository documentRepository,
                                        DocumentService documentService,
                                        KnowledgeSearchTool knowledgeSearchTool,
@@ -105,7 +112,7 @@ public class ExportWorkflowOrchestrator {
 
             return buildReviewResponse(sessionId, newlyGenerated, allDocs, stillMissing, allIssues, crossValidation);
         } catch (Exception e) {
-            log.error("[ExportWorkflowOrchestrator] Step2 실행 중 오류 (sessionId={})", sessionId, e);
+            log.error("[LegacyExportWorkflowOrchestrator] Step2 실행 중 오류 (sessionId={})", sessionId, e);
             events.error(sessionId, "Document Agent 실행 중 오류가 발생했습니다: " + e.getMessage());
             throw e;
         } finally {
@@ -188,7 +195,7 @@ public class ExportWorkflowOrchestrator {
                 events.toolCompleted(sessionId, ToolName.OCR.name(), doc.getDocumentType(),
                         String.format("'%s' 처리 완료 (%s, OCR 사용: %s)", doc.getDocumentType(), result.kind(), result.usedOcr()));
             } catch (Exception e) {
-                log.warn("[ExportWorkflowOrchestrator] OCR 처리 실패 (documentType={}): {}", doc.getDocumentType(), e.getMessage());
+                log.warn("[LegacyExportWorkflowOrchestrator] OCR 처리 실패 (documentType={}): {}", doc.getDocumentType(), e.getMessage());
                 events.warning(sessionId, String.format("'%s' 문서 OCR 처리 중 문제가 발생했습니다: %s", doc.getDocumentType(), e.getMessage()));
             }
         }
