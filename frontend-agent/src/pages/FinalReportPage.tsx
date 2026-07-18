@@ -5,13 +5,13 @@ import remarkGfm from 'remark-gfm';
 import { generateFinalReport, getFinalReport } from '../api/client';
 import type { FinalReport } from '../types';
 import ReportLoadingAnimation from '../components/ReportLoadingAnimation';
-import { downloadReportAsDocx, downloadReportAsPdf } from '../utils/reportExport';
+import { downloadReportAsDocx } from '../utils/reportExport';
 
 export default function FinalReportPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const [report, setReport] = useState<FinalReport | null>(null);
   const [loading, setLoading] = useState(true);
-  const [exporting, setExporting] = useState<'docx' | 'pdf' | null>(null);
+  const [exporting, setExporting] = useState(false);
   const startedRef = React.useRef(false);
 
   useEffect(() => {
@@ -43,17 +43,16 @@ export default function FinalReportPage() {
 
   const fileBaseName = `최종보고서_${sessionId ?? 'report'}`;
 
-  const handleExport = async (format: 'docx' | 'pdf') => {
+  const handleExport = async () => {
     if (!report?.reportContent || exporting) return;
-    setExporting(format);
+    setExporting(true);
     try {
-      if (format === 'docx') await downloadReportAsDocx(report.reportContent, fileBaseName);
-      else await downloadReportAsPdf(report.reportContent, fileBaseName);
+      await downloadReportAsDocx(report.reportContent, fileBaseName);
     } catch (e) {
       console.error(e);
       alert('파일을 생성하는 중 오류가 발생했습니다.');
     } finally {
-      setExporting(null);
+      setExporting(false);
     }
   };
 
@@ -62,11 +61,8 @@ export default function FinalReportPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
         <h2 style={{ marginBottom: 8 }}>Step 4. 최종 보고서</h2>
         <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-          <button onClick={() => handleExport('docx')} disabled={!report.reportContent || exporting !== null} style={downloadBtn}>
-            {exporting === 'docx' ? '생성 중...' : '⬇ DOCX'}
-          </button>
-          <button onClick={() => handleExport('pdf')} disabled={!report.reportContent || exporting !== null} style={downloadBtn}>
-            {exporting === 'pdf' ? '생성 중...' : '⬇ PDF'}
+          <button onClick={handleExport} disabled={!report.reportContent || exporting} style={downloadBtn}>
+            {exporting ? '생성 중...' : '⬇ DOCX'}
           </button>
         </div>
       </div>
