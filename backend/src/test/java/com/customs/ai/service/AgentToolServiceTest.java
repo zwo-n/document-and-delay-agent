@@ -86,6 +86,48 @@ class AgentToolServiceTest {
         assertThat(response.getDocuments())
                 .containsEntry("Commercial Invoice", "UPLOADED")
                 .doesNotContainKey(ProjectDocument.GENERAL_DOCUMENT_TYPE);
+        assertThat(response.getDocumentFiles()).singleElement().satisfies(file -> {
+            assertThat(file.getDocumentType()).isEqualTo("Commercial Invoice");
+            assertThat(file.isNeedsOcr()).isFalse();
+        });
+    }
+
+    @Test
+    void load_project_context는_OCR에_필요한_S3_메타데이터를_Agent에게_준다() {
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(documentService.getDocuments(PROJECT_ID)).thenReturn(List.of(
+                ProjectDocument.builder()
+                        .projectId(PROJECT_ID)
+                        .documentType("Commercial Invoice")
+                        .status("UPLOADED")
+                        .source("MANUAL")
+                        .s3Key("original/invoice.pdf")
+                        .fileName("invoice.pdf")
+                        .fileType("application/pdf")
+                        .build()));
+
+        LoadProjectContextResponse response = service.loadProjectContext(new LoadProjectContextRequest(PROJECT_ID));
+
+        assertThat(response.getDocumentFiles()).singleElement().satisfies(file -> {
+            assertThat(file.getS3Key()).isEqualTo("original/invoice.pdf");
+            assertThat(file.getFileName()).isEqualTo("invoice.pdf");
+            assertThat(file.getContentType()).isEqualTo("application/pdf");
+            assertThat(file.isNeedsOcr()).isTrue();
+        });
+    }
+
+    @Test
+    void update_document_content는_업로드문서의_OCR텍스트를_보존된_메타데이터와_함께_갱신한다() {
+        ProjectDocument uploaded = ProjectDocument.builder()
+                .projectId(PROJECT_ID).documentType("Commercial Invoice")
+                .s3Key("original/invoice.pdf").fileName("invoice.pdf").fileType("application/pdf")
+                .build();
+        when(documentService.getDocuments(PROJECT_ID)).thenReturn(List.of(uploaded));
+
+        service.updateDocumentContent(PROJECT_ID, "Commercial Invoice", "사용자가 수정한 내용");
+
+        verify(storageTool).saveOcrResult(PROJECT_ID, "Commercial Invoice", "invoice.pdf",
+                "application/pdf", "original/invoice.pdf", "사용자가 수정한 내용");
     }
 
     @Test

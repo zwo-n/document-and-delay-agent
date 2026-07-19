@@ -144,6 +144,7 @@ export interface WorkflowDocumentView {
   source: 'AI' | 'MANUAL' | null;
   version: number | null;
   hasOriginalFile: boolean;
+  downloadAvailable?: boolean;
 }
 
 export interface ReviewResult {

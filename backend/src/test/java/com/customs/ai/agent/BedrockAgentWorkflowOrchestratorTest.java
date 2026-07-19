@@ -74,14 +74,6 @@ class BedrockAgentWorkflowOrchestratorTest {
         when(agentClient.invokeAgent(eq(SESSION_ID), anyString()))
                 .thenReturn(new AgentInvocationResult("모든 서류를 검토했습니다.", List.of(), null));
         when(documentService.getDocuments(SESSION_ID)).thenReturn(List.of());
-        when(agentToolService.compareDocuments(any()))
-                .thenReturn(CompareDocumentsResponse.builder()
-                        .crossValidation(CrossValidationDto.builder()
-                                .comparedDocuments(List.of())
-                                .rows(List.of())
-                                .hasMismatch(false)
-                                .build())
-                        .build());
 
         ReviewResultResponse result = orchestrator.runDocumentReview(SESSION_ID);
 
@@ -106,17 +98,37 @@ class BedrockAgentWorkflowOrchestratorTest {
         when(agentToolService.loadProjectContext(any()))
                 .thenReturn(LoadProjectContextResponse.builder().projectId(SESSION_ID).build());
         when(documentService.getDocuments(SESSION_ID)).thenReturn(List.of());
-        when(agentToolService.compareDocuments(any()))
-                .thenReturn(CompareDocumentsResponse.builder()
-                        .crossValidation(CrossValidationDto.builder()
-                                .comparedDocuments(List.of()).rows(List.of()).hasMismatch(false).build())
-                        .build());
 
         ReviewResultResponse result = orchestrator.runDocumentReview(SESSION_ID);
 
         assertThat(result).isNotNull();
         verify(agentToolService, times(1)).loadProjectContext(any());
         verify(agentClient, times(1)).continueWithActionResults(eq(SESSION_ID), eq("invocation-1"), any());
+    }
+
+    @Test
+    void runDocumentReview_OpenAPI_returnControl_메타데이터를_ApiResult로_유지한다() {
+        when(agentClient.isEnabled()).thenReturn(true);
+        ReturnControl returnControl = new ReturnControl("api-invocation-1",
+                List.of(new FunctionCallRequest("customs-actions", "load_project_context",
+                        Map.of("projectId", SESSION_ID), "/api/agent-tools/load-project-context", "POST")));
+        when(agentClient.invokeAgent(eq(SESSION_ID), anyString()))
+                .thenReturn(new AgentInvocationResult("", List.of(), returnControl));
+        when(agentClient.continueWithActionResults(eq(SESSION_ID), eq("api-invocation-1"), any()))
+                .thenReturn(new AgentInvocationResult("검토 완료.", List.of(), null));
+        when(agentToolService.loadProjectContext(any()))
+                .thenReturn(LoadProjectContextResponse.builder().projectId(SESSION_ID).build());
+        when(documentService.getDocuments(SESSION_ID)).thenReturn(List.of());
+
+        orchestrator.runDocumentReview(SESSION_ID);
+
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<ActionResult>> captor = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(agentClient).continueWithActionResults(eq(SESSION_ID), eq("api-invocation-1"), captor.capture());
+        ActionResult result = captor.getValue().get(0);
+        assertThat(result.apiPath()).isEqualTo("/api/agent-tools/load-project-context");
+        assertThat(result.httpMethod()).isEqualTo("POST");
+        assertThat(result.isApiResult()).isTrue();
     }
 
     @Test
@@ -140,11 +152,6 @@ class BedrockAgentWorkflowOrchestratorTest {
                 .validationResult("[{\"severity\":\"HIGH\",\"issue_type\":\"missing_field\",\"message\":\"필수 항목 누락\"}]")
                 .build();
         when(documentService.getDocuments(SESSION_ID)).thenReturn(List.of(docWithIssue));
-        when(agentToolService.compareDocuments(any()))
-                .thenReturn(CompareDocumentsResponse.builder()
-                        .crossValidation(CrossValidationDto.builder()
-                                .comparedDocuments(List.of()).rows(List.of()).hasMismatch(false).build())
-                        .build());
 
         ReviewResultResponse result = orchestrator.runDocumentReview(SESSION_ID);
 

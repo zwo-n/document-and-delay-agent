@@ -47,10 +47,28 @@ public interface BedrockAgentRuntimeClientWrapper {
                                                       List<ActionResult> actionResults);
 
     /** returnControl로 실행해야 하는 함수 호출 요청 하나. */
-    record FunctionCallRequest(String actionGroup, String function, Map<String, String> parameters) {}
+    record FunctionCallRequest(String actionGroup, String function, Map<String, String> parameters,
+                               String apiPath, String httpMethod) {
+        public FunctionCallRequest(String actionGroup, String function, Map<String, String> parameters) {
+            this(actionGroup, function, parameters, null, null);
+        }
+
+        public boolean isApiInvocation() {
+            return apiPath != null && !apiPath.isBlank();
+        }
+    }
 
     /** continueWithActionResults에 넘길, 우리가 실행한 함수의 결과. */
-    record ActionResult(String actionGroup, String function, Map<String, Object> resultBody) {}
+    record ActionResult(String actionGroup, String function, Map<String, Object> resultBody,
+                        String apiPath, String httpMethod) {
+        public ActionResult(String actionGroup, String function, Map<String, Object> resultBody) {
+            this(actionGroup, function, resultBody, null, null);
+        }
+
+        public boolean isApiResult() {
+            return apiPath != null && !apiPath.isBlank();
+        }
+    }
 
     /** trace 로그 한 줄 (SSE로 그대로 흘려보내기 위한 단순 문자열 표현). */
     record TraceEvent(String kind, String summary) {}

@@ -66,6 +66,53 @@ public class TemplateFieldMapper {
         return new MappingResult(values, unfilled);
     }
 
+    /** 사용자가 재검토 화면에서 직접 입력한 서식 필드 값을 기본 매핑 결과보다 우선 적용한다. */
+    @SuppressWarnings("unchecked")
+    public MappingResult mapToValues(String docType, Map<String, Object> exportContext,
+                                     Map<String, String> fieldOverrides) {
+        MappingResult base = mapToValues(docType, exportContext);
+        if (fieldOverrides == null || fieldOverrides.isEmpty()) return base;
+        Map<String, Object> schema = loadTemplateSchema(docType);
+        List<Map<String, Object>> fields = schema != null
+                ? (List<Map<String, Object>>) schema.getOrDefault("fields", List.of()) : List.of();
+        Map<String, Object> values = new LinkedHashMap<>(base.values());
+        Set<String> overriddenKeys = new HashSet<>();
+        for (Map.Entry<String, String> override : fieldOverrides.entrySet()) {
+            applyOverride(fields, values, override.getKey(), override.getValue(), overriddenKeys);
+        }
+        return new MappingResult(values, base.unfilledFields().stream()
+                .filter(field -> !overriddenKeys.contains(field.fieldKey())).toList());
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean applyOverride(List<Map<String, Object>> fields, Map<String, Object> values,
+                                  String requestedField, String value, Set<String> overriddenKeys) {
+        String requested = normalizeField(requestedField);
+        for (Map<String, Object> field : fields) {
+            String key = String.valueOf(field.get("field_key"));
+            String name = String.valueOf(field.getOrDefault("field_name", key));
+            if (normalizeField(key).equals(requested) || normalizeField(name).equals(requested)) {
+                values.put(key, value);
+                overriddenKeys.add(key);
+                return true;
+            }
+            List<Map<String, Object>> children = (List<Map<String, Object>>) field.getOrDefault("fields", List.of());
+            if (!children.isEmpty()) {
+                Object existing = values.get(key);
+                List<Map<String, Object>> rows = existing instanceof List<?> list
+                        ? (List<Map<String, Object>>) list : new ArrayList<>();
+                if (rows.isEmpty()) rows.add(new LinkedHashMap<>());
+                values.put(key, rows);
+                if (applyOverride(children, rows.get(0), requestedField, value, overriddenKeys)) return true;
+            }
+        }
+        return false;
+    }
+
+    private String normalizeField(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9가-힣]+", "");
+    }
+
     @SuppressWarnings("unchecked")
     private void mapField(Map<String, Object> field, Map<String, Object> exportContext,
                            Map<String, Object> values, List<UnfilledField> unfilled) {

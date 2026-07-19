@@ -107,14 +107,16 @@ public class BedrockAgentWorkflowOrchestrator {
                     "OCR, 필요서류 확인, 누락 서류 생성, 전체 검증, 문서 간 비교를 수행한 뒤 결과를 요약해줘.",
                     sessionId);
 
-            String agentSummary = runAgentConversation(sessionId, instruction);
-            events.info(sessionId, "Bedrock Agent 최종 응답: " + truncate(agentSummary, 500));
+            AgentConversationOutcome outcome = runAgentConversation(sessionId, instruction);
+            events.info(sessionId, "Bedrock Agent 최종 응답: " + truncate(outcome.completionText(), 500));
+
+            ensureRequiredDocumentsGenerated(sessionId);
 
             // Agent의 텍스트를 그대로 믿지 않고, Action Group 실행 중 실제로 저장된 데이터를 다시 읽어 응답을 구성한다.
             List<ProjectDocument> allDocs = documentService.getDocuments(sessionId);
             List<ValidationIssueDto> allIssues = collectStoredIssues(allDocs);
-            CrossValidationDto crossValidation = agentToolService.compareDocuments(
-                    new CompareDocumentsRequest(sessionId, null)).getCrossValidation();
+            CrossValidationDto crossValidation = outcome.crossValidation() != null
+                    ? outcome.crossValidation() : emptyCrossValidation();
 
             events.taskCompleted(sessionId, "Bedrock Agent 실행", "검토가 완료되었습니다.");
             session.setCurrentStep(WorkflowSession.Step.AWAITING_DECISION);
@@ -149,27 +151,41 @@ public class BedrockAgentWorkflowOrchestrator {
                     events.info(sessionId, String.format("'%s' 문서 내용이 수정되었습니다.", entry.getKey()));
                 }
             }
+            Map<String, Map<String, String>> docxEdits = new LinkedHashMap<>();
             if (fieldEdits != null) {
                 for (FieldEdit edit : fieldEdits) {
-                    applyFieldEdit(sessionId, edit);
+                    Optional<ProjectDocument> target = documentService.getDocuments(sessionId).stream()
+                            .filter(doc -> doc.getDocumentType().equals(edit.getDocumentType()))
+                            .findFirst();
+                    if (target.isPresent() && target.get().getGeneratedS3Key() != null
+                            && isBinaryGeneratedDocument(target.get().getGeneratedS3Key())) {
+                        docxEdits.computeIfAbsent(edit.getDocumentType(), ignored -> new LinkedHashMap<>())
+                                .put(edit.getField(), edit.getValue());
+                    } else {
+                        applyFieldEdit(sessionId, edit);
+                    }
                     session.addRevisionNote(String.format("'%s'의 '%s' 필드 수정 -> %s",
                             edit.getDocumentType(), edit.getField(), edit.getValue()));
                     events.info(sessionId, String.format("'%s' 문서의 '%s' 필드가 수정되었습니다.",
                             edit.getDocumentType(), edit.getField()));
                 }
+                docxEdits.forEach((documentType, overrides) ->
+                        agentToolService.regeneratePythonDocument(sessionId, documentType, overrides));
             }
 
             String instruction = String.format(
                     "projectId=%s 수출 건에서 사용자가 문서를 수정했어. 프로젝트 컨텍스트를 다시 확인하고, " +
                     "아직 OCR되지 않은 새 업로드가 있으면 처리한 뒤, 전체 검증과 문서 간 비교를 다시 수행하고 결과를 요약해줘.",
                     sessionId);
-            String agentSummary = runAgentConversation(sessionId, instruction);
-            events.info(sessionId, "Bedrock Agent 최종 응답: " + truncate(agentSummary, 500));
+            AgentConversationOutcome outcome = runAgentConversation(sessionId, instruction);
+            events.info(sessionId, "Bedrock Agent 최종 응답: " + truncate(outcome.completionText(), 500));
+
+            ensureRequiredDocumentsGenerated(sessionId);
 
             List<ProjectDocument> allDocs = documentService.getDocuments(sessionId);
             List<ValidationIssueDto> allIssues = collectStoredIssues(allDocs);
-            CrossValidationDto crossValidation = agentToolService.compareDocuments(
-                    new CompareDocumentsRequest(sessionId, null)).getCrossValidation();
+            CrossValidationDto crossValidation = outcome.crossValidation() != null
+                    ? outcome.crossValidation() : emptyCrossValidation();
 
             events.taskCompleted(sessionId, "재검토", "재검토가 완료되었습니다.");
             session.setCurrentStep(WorkflowSession.Step.AWAITING_DECISION);
@@ -201,7 +217,7 @@ public class BedrockAgentWorkflowOrchestrator {
      * {@link AgentToolService}를 실제로 실행해 결과를 돌려주는 것을 반복한다.
      * Agent가 최종 텍스트 응답을 돌려주면(더 이상 returnControl이 없으면) 그 텍스트를 반환한다.
      */
-    private String runAgentConversation(String sessionId, String instruction) {
+    private AgentConversationOutcome runAgentConversation(String sessionId, String instruction) {
         if (!agentClient.isEnabled()) {
             throw new IllegalStateException(
                     "Bedrock Agent가 활성화되어 있지 않습니다 (aws.bedrock.agent.enabled=false). " +
@@ -213,26 +229,38 @@ public class BedrockAgentWorkflowOrchestrator {
         logTraces(sessionId, result.traces());
 
         int rounds = 0;
+        CrossValidationDto crossValidation = null;
         while (result.isAwaitingActionResults()) {
             if (++rounds > MAX_ACTION_ROUNDS) {
                 log.warn("[BedrockAgentWorkflowOrchestrator] Action 호출 라운드가 {}회를 초과해 중단합니다 (sessionId={})",
                         MAX_ACTION_ROUNDS, sessionId);
-                events.warning(sessionId, "Bedrock Agent의 액션 호출이 너무 많아 중단했습니다.");
-                break;
+                throw new IllegalStateException("Bedrock Agent가 최대 액션 호출 횟수를 초과해 작업을 완료하지 못했습니다.");
             }
 
             List<ActionResult> actionResults = new ArrayList<>();
             for (FunctionCallRequest call : result.returnControl().functionCalls()) {
-                actionResults.add(executeFunctionCall(sessionId, call));
+                ActionResult actionResult = executeFunctionCall(sessionId, call);
+                actionResults.add(actionResult);
+                if ("compare_documents".equals(call.function())) {
+                    Object value = actionResult.resultBody().get("crossValidation");
+                    if (value != null) {
+                        crossValidation = objectMapper.convertValue(value, CrossValidationDto.class);
+                    }
+                }
             }
 
             result = agentClient.continueWithActionResults(sessionId, result.returnControl().invocationId(), actionResults);
             logTraces(sessionId, result.traces());
         }
 
+        if (result.completionText() == null || result.completionText().isBlank()) {
+            throw new IllegalStateException("Bedrock Agent가 최종 완료 응답 없이 실행을 종료했습니다.");
+        }
         events.toolCompleted(sessionId, "BEDROCK_AGENT", "Bedrock Agent 호출", "Agent 응답을 받았습니다.");
-        return result.completionText();
+        return new AgentConversationOutcome(result.completionText(), crossValidation);
     }
+
+    private record AgentConversationOutcome(String completionText, CrossValidationDto crossValidation) {}
 
     /**
      * Agent가 요청한 Action Group 함수 하나를 실제로 실행한다. 함수 이름은
@@ -262,6 +290,8 @@ public class BedrockAgentWorkflowOrchestrator {
                         new ValidateDocumentRequest(p.get("projectId"), p.get("documentType"))));
                 case "compare_documents" -> toMap(agentToolService.compareDocuments(
                         new CompareDocumentsRequest(p.get("projectId"), null)));
+                case "save_validation_result" -> toMap(agentToolService.saveValidationResult(
+                        new SaveValidationResultRequest(p.get("projectId"), p.get("documentType"), parseIssues(p.get("issues")))));
                 default -> {
                     log.warn("[BedrockAgentWorkflowOrchestrator] 알 수 없는 액션 함수: {}", function);
                     yield Map.of("error", "알 수 없는 액션입니다: " + function);
@@ -274,12 +304,22 @@ public class BedrockAgentWorkflowOrchestrator {
             resultBody = Map.of("error", e.getMessage() != null ? e.getMessage() : "알 수 없는 오류");
         }
 
-        return new ActionResult(call.actionGroup(), function, resultBody);
+        return new ActionResult(call.actionGroup(), function, resultBody, call.apiPath(), call.httpMethod());
     }
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> toMap(Object dto) {
         return objectMapper.convertValue(dto, Map.class);
+    }
+
+    private List<ValidationIssueDto> parseIssues(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        try {
+            return objectMapper.readValue(raw,
+                    new com.fasterxml.jackson.core.type.TypeReference<List<ValidationIssueDto>>() {});
+        } catch (Exception e) {
+            throw new IllegalArgumentException("issues는 ValidationIssue JSON 배열이어야 합니다.", e);
+        }
     }
 
     private void logTraces(String sessionId, List<TraceEvent> traces) {
@@ -360,6 +400,14 @@ public class BedrockAgentWorkflowOrchestrator {
                 .build();
     }
 
+    private CrossValidationDto emptyCrossValidation() {
+        return CrossValidationDto.builder()
+                .comparedDocuments(List.of())
+                .rows(List.of())
+                .hasMismatch(false)
+                .build();
+    }
+
     private com.customs.ai.dto.workflow.WorkflowDocumentView toDocumentView(ProjectDocument doc) {
         String display = resolveContent(doc);
         return com.customs.ai.dto.workflow.WorkflowDocumentView.builder()
@@ -368,6 +416,7 @@ public class BedrockAgentWorkflowOrchestrator {
                 .source(doc.getSource())
                 .version(doc.getVersion())
                 .hasOriginalFile(doc.getS3Key() != null)
+                .downloadAvailable(doc.getS3Key() != null || doc.getGeneratedS3Key() != null)
                 .build();
     }
 
@@ -376,6 +425,9 @@ public class BedrockAgentWorkflowOrchestrator {
             return doc.getOcrResult();
         }
         if (doc.getGeneratedS3Key() != null) {
+            if (isBinaryGeneratedDocument(doc.getGeneratedS3Key())) {
+                return "양식에 값이 채워진 문서가 생성되었습니다. 다운로드하여 확인하세요.";
+            }
             String raw = documentService.getGeneratedContent(doc);
             if (raw == null) return null;
             try {
@@ -390,6 +442,33 @@ public class BedrockAgentWorkflowOrchestrator {
         return null;
     }
 
+    private boolean isBinaryGeneratedDocument(String key) {
+        String normalized = key.toLowerCase(java.util.Locale.ROOT);
+        return normalized.endsWith(".docx") || normalized.endsWith(".pdf");
+    }
+
+    /**
+     * Agent가 일부 필수 문서를 생성하지 않고 종료하더라도 빈 추천 레코드를 결과로 내보내지 않는다.
+     * 등록된 filler가 있으면 DOCX, 없으면 AgentToolService의 기존 LLM JSON/Markdown 폴백으로 생성한다.
+     */
+    private void ensureRequiredDocumentsGenerated(String sessionId) {
+        List<ProjectDocument> missing = documentService.getDocuments(sessionId).stream()
+                .filter(doc -> !ProjectDocument.GENERAL_DOCUMENT_TYPE.equals(doc.getDocumentType()))
+                .filter(doc -> Boolean.TRUE.equals(doc.getRequired()))
+                .filter(doc -> doc.getS3Key() == null && doc.getGeneratedS3Key() == null)
+                .toList();
+        if (missing.isEmpty()) return;
+
+        events.info(sessionId, String.format(
+                "Agent 실행 후 파일이 없는 필수 문서 %d건을 생성합니다.", missing.size()));
+        for (ProjectDocument doc : missing) {
+            GenerateMissingDocumentRequest request = new GenerateMissingDocumentRequest();
+            request.setProjectId(sessionId);
+            request.setDocumentType(doc.getDocumentType());
+            agentToolService.generateMissingDocument(request);
+        }
+    }
+
     // ============================================================
     // 필드/문서 수정 (Legacy와 동일한 로직)
     // ============================================================
@@ -401,12 +480,7 @@ public class BedrockAgentWorkflowOrchestrator {
         if (docOpt.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "수정할 문서를 찾을 수 없습니다: " + documentType);
         }
-        ProjectDocument doc = docOpt.get();
-        if (doc.getGeneratedS3Key() != null) {
-            documentService.updateGeneratedContent(sessionId, documentType, newContent);
-        } else {
-            agentToolService.saveValidationResult(new SaveValidationResultRequest(sessionId, documentType, List.of()));
-        }
+        agentToolService.updateDocumentContent(sessionId, documentType, newContent);
     }
 
     @SuppressWarnings("unchecked")
@@ -429,8 +503,19 @@ public class BedrockAgentWorkflowOrchestrator {
             Object jsonField = parsed.get("json");
             Map<String, Object> documentJson = jsonField instanceof Map
                     ? new LinkedHashMap<>((Map<String, Object>) jsonField) : new LinkedHashMap<>();
-            documentJson.put(edit.getField(), edit.getValue());
-            String markdown = "# " + doc.getDocumentType() + "\n\n(필드 수정으로 갱신됨)";
+            Map<String, Object> target = documentJson;
+            String wrapperKey = null;
+            if (documentJson.size() == 1) {
+                Map.Entry<String, Object> only = documentJson.entrySet().iterator().next();
+                if (only.getValue() instanceof Map<?, ?> nested) {
+                    wrapperKey = only.getKey();
+                    target = new LinkedHashMap<>((Map<String, Object>) nested);
+                }
+            }
+            setFieldValue(target, edit.getField(), edit.getValue());
+            if (wrapperKey != null) documentJson.put(wrapperKey, target);
+            else documentJson = target;
+            String markdown = renderMarkdownTable(doc.getDocumentType(), target);
             String payload = objectMapper.writeValueAsString(Map.of("json", documentJson, "markdown", markdown));
             documentService.updateGeneratedContent(sessionId, doc.getDocumentType(), payload);
         } catch (Exception e) {
@@ -438,6 +523,33 @@ public class BedrockAgentWorkflowOrchestrator {
                     doc.getDocumentType(), edit.getField(), e.getMessage());
             throw new RuntimeException("필드 수정 중 오류가 발생했습니다: " + e.getMessage(), e);
         }
+    }
+
+    private void setFieldValue(Map<String, Object> target, String field, String value) {
+        if (target.containsKey(field)) {
+            target.put(field, value);
+            return;
+        }
+        String normalized = normalizeFieldName(field);
+        for (String key : target.keySet()) {
+            if (normalizeFieldName(key).equals(normalized)) {
+                target.put(key, value);
+                return;
+            }
+        }
+        target.put(field, value);
+    }
+
+    private String normalizeFieldName(String name) {
+        return name == null ? "" : name.trim().toLowerCase().replaceAll("[^a-z0-9가-힣]+", "");
+    }
+
+    private String renderMarkdownTable(String documentType, Map<String, Object> fields) {
+        StringBuilder md = new StringBuilder("# ").append(documentType)
+                .append("\n\n| 항목 | 값 |\n| --- | --- |\n");
+        fields.forEach((key, value) -> md.append("| ").append(key).append(" | ")
+                .append(value != null ? value : "").append(" |\n"));
+        return md.toString();
     }
 
     private Project getProjectOrThrow(String sessionId) {

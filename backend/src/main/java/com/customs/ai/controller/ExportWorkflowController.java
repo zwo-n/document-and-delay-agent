@@ -182,6 +182,10 @@ public class ExportWorkflowController {
 
         Project project = projectService.create(data);
         sessionStore.getOrCreate(project.getProjectId());
+        // 업로드 화면에 들어가기 전에 국가·품목·HS Code 기준 전체 필수 문서를 확정한다.
+        // 이전에는 기본 2종만 생성하고 Agent 실행 후에야 추천을 수행해 업로드 화면에
+        // Commercial Invoice와 Packing List만 보이는 문제가 있었다.
+        documentService.recommendDocuments(project);
         log.info("[ExportWorkflowController] 새 워크플로우 세션 생성: sessionId={}", project.getProjectId());
 
         return WorkflowSessionResponse.builder()

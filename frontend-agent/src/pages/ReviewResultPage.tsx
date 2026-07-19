@@ -26,7 +26,6 @@ export default function ReviewResultPage() {
     if (cached) {
       setResult(JSON.parse(cached));
       setLoading(false);
-      return;
     }
     getStoredReview(sessionId)
       .then((res) => {
@@ -152,40 +151,43 @@ export default function ReviewResultPage() {
                       <span style={{ color: '#c62828', fontSize: 11, marginLeft: 8 }}>이슈 {docIssues.length}건</span>
                     )}
                   </button>
-                  <a href={getDocumentDownloadUrl(sessionId, doc.documentType)} style={downloadBtn} download>
-                    ⬇ 다운로드
-                  </a>
+                  {(doc.downloadAvailable ?? (doc.hasOriginalFile || doc.displayContent !== '(내용 없음)')) && (
+                    <a href={getDocumentDownloadUrl(sessionId, doc.documentType)} style={downloadBtn} download>
+                      ⬇ 다운로드
+                    </a>
+                  )}
                 </div>
 
                 {expandedDoc === doc.documentType && (
-                  <pre style={{
-                    whiteSpace: 'pre-wrap', fontSize: 12.5, background: '#fafafa', padding: 12, borderRadius: 4,
-                    marginTop: 8, maxHeight: 300, overflow: 'auto', fontFamily: 'monospace',
-                  }}>
-                    {doc.displayContent}
-                  </pre>
-                )}
+                  <>
+                    <pre style={{
+                      whiteSpace: 'pre-wrap', fontSize: 12.5, background: '#fafafa', padding: 12, borderRadius: 4,
+                      marginTop: 8, maxHeight: 300, overflow: 'auto', fontFamily: 'monospace',
+                    }}>
+                      {doc.displayContent}
+                    </pre>
 
-                {/* 이 서류에 해당하는 검증 이슈를 서류 내용 바로 아래에 표시한다. */}
-                {docIssues.length > 0 && (
-                  <div style={{ marginTop: 10 }}>
-                    {docIssues.map((issue, i) => {
-                      const key = `${doc.documentType}#${issue.field}`;
-                      return (
-                        <IssueEditRow
-                          key={`${key}#${i}`}
-                          issue={issue}
-                          pendingValue={pendingEdits[key]?.value}
-                          onStage={(value) => stageEdit(doc.documentType, issue.field, value)}
-                          onUnstage={() => unstageEdit(doc.documentType, issue.field)}
-                          sessionId={sessionId}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-                {docIssues.length === 0 && (
-                  <p style={{ color: '#2e7d32', fontSize: 12, marginTop: 8 }}>이 서류에서 발견된 이슈가 없습니다.</p>
+                    {/* 토글을 열었을 때만 이 문서의 검증 이슈 전체를 표시한다. */}
+                    {docIssues.length > 0 ? (
+                      <div style={{ marginTop: 10 }}>
+                        {docIssues.map((issue, i) => {
+                          const key = `${doc.documentType}#${issue.field}`;
+                          return (
+                            <IssueEditRow
+                              key={`${key}#${i}`}
+                              issue={issue}
+                              pendingValue={pendingEdits[key]?.value}
+                              onStage={(value) => stageEdit(doc.documentType, issue.field, value)}
+                              onUnstage={() => unstageEdit(doc.documentType, issue.field)}
+                              sessionId={sessionId}
+                            />
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p style={{ color: '#2e7d32', fontSize: 12, marginTop: 8 }}>이 서류에서 발견된 이슈가 없습니다.</p>
+                    )}
+                  </>
                 )}
               </div>
             );

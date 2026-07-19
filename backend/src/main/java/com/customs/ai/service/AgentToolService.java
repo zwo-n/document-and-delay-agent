@@ -82,9 +82,19 @@ public class AgentToolService {
         List<ProjectDocument> docs = documentService.getDocuments(req.getProjectId());
 
         Map<String, String> docStatus = new LinkedHashMap<>();
+        List<LoadProjectContextResponse.DocumentInfo> documentFiles = new ArrayList<>();
         for (ProjectDocument doc : docs) {
             if (ProjectDocument.GENERAL_DOCUMENT_TYPE.equals(doc.getDocumentType())) continue;
             docStatus.put(doc.getDocumentType(), doc.getStatus() != null ? doc.getStatus() : "NONE");
+            documentFiles.add(LoadProjectContextResponse.DocumentInfo.builder()
+                    .documentType(doc.getDocumentType())
+                    .status(doc.getStatus() != null ? doc.getStatus() : "NONE")
+                    .source(doc.getSource())
+                    .s3Key(doc.getS3Key())
+                    .fileName(doc.getFileName())
+                    .contentType(doc.getFileType())
+                    .needsOcr(doc.getS3Key() != null && (doc.getOcrResult() == null || doc.getOcrResult().isBlank()))
+                    .build());
         }
 
         return LoadProjectContextResponse.builder()
@@ -99,7 +109,23 @@ public class AgentToolService {
                 .currency(project.getCurrency())
                 .originCountry(project.getOriginCountry())
                 .documents(docStatus)
+                .documentFiles(documentFiles)
                 .build();
+    }
+
+    /** 사용자 재검토 입력을 저장한다. 생성 문서는 기존 생성 내용을, 업로드 문서는 OCR 텍스트를 갱신한다. */
+    public void updateDocumentContent(String projectId, String documentType, String newContent) {
+        ProjectDocument doc = documentService.getDocuments(projectId).stream()
+                .filter(d -> d.getDocumentType().equals(documentType))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "수정할 문서를 찾을 수 없습니다: " + documentType));
+        if (doc.getGeneratedS3Key() != null) {
+            documentService.updateGeneratedContent(projectId, documentType, newContent);
+            return;
+        }
+        storageTool.saveOcrResult(projectId, documentType, doc.getFileName(), doc.getFileType(),
+                doc.getS3Key(), newContent);
     }
 
     // ============================================================
@@ -199,8 +225,29 @@ public class AgentToolService {
     }
 
     private GenerateMissingDocumentResponse generateViaPython(String projectId, Project project, String docType) throws Exception {
+        return generateViaPython(projectId, project, docType, Map.of());
+    }
+
+    public void regeneratePythonDocument(String projectId, String docType, Map<String, String> fieldOverrides) {
+        Project project = getProjectOrThrow(projectId);
+        if (!pythonGeneratorTool.supports(docType)) {
+            throw new IllegalArgumentException("DOCX 서식 생성기가 지원하지 않는 문서 타입입니다: " + docType);
+        }
+        try {
+            Map<String, String> accumulatedOverrides =
+                    documentService.mergeFieldOverrides(projectId, docType, fieldOverrides);
+            generateViaPython(projectId, project, docType, accumulatedOverrides);
+        } catch (Exception e) {
+            throw new RuntimeException("DOCX 문서 수정 반영 중 오류가 발생했습니다: " + e.getMessage(), e);
+        }
+    }
+
+    private GenerateMissingDocumentResponse generateViaPython(String projectId, Project project, String docType,
+                                                               Map<String, String> fieldOverrides) throws Exception {
         Map<String, Object> context = buildExportContext(project);
-        PythonDocumentGeneratorTool.PythonGenerationResult result = pythonGeneratorTool.generate(docType, context);
+        PythonDocumentGeneratorTool.PythonGenerationResult result = fieldOverrides.isEmpty()
+                ? pythonGeneratorTool.generate(docType, context)
+                : pythonGeneratorTool.generate(docType, context, fieldOverrides);
 
         if (!result.requiredFieldIssues().isEmpty()) {
             storageTool.saveValidationResult(projectId, docType, result.requiredFieldIssues());
@@ -376,6 +423,9 @@ public class AgentToolService {
             return doc.getOcrResult();
         }
         if (doc.getGeneratedS3Key() != null) {
+            if (isBinaryGeneratedDocument(doc.getGeneratedS3Key())) {
+                return null;
+            }
             String raw = documentService.getGeneratedContent(doc);
             if (raw == null) return null;
             try {
@@ -388,6 +438,11 @@ public class AgentToolService {
             }
         }
         return null;
+    }
+
+    private boolean isBinaryGeneratedDocument(String key) {
+        String normalized = key.toLowerCase(java.util.Locale.ROOT);
+        return normalized.endsWith(".docx") || normalized.endsWith(".pdf");
     }
 
     @SuppressWarnings("unchecked")

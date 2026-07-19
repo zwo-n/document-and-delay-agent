@@ -19,8 +19,7 @@ import java.util.concurrent.TimeUnit;
  * Document Agent Tool: 팀원이 만든 Python 문서 생성기({@code bedrock/generate_document.py})를
  * 호출해 실제 서식(.docx)에 값을 채운 문서를 생성한다.
  *
- * <p>이 Tool은 {@link #FILLERS}에 등록된 문서 타입(현재는 simplified_export_declaration 1종,
- * 팀원이 filler를 추가할 때마다 여기 목록만 늘리면 됨)에 대해서만 동작한다. 등록되지 않은
+ * <p>이 Tool은 {@link #FILLERS}에 등록된 문서 타입에 대해서만 동작한다. 등록되지 않은
  * 문서 타입은 {@link #supports(String)}가 false를 반환하므로, 호출하는 쪽(Orchestrator)이
  * 기존 LLM 생성 경로({@link GenerateDocumentTool})로 폴백해야 한다.
  *
@@ -46,14 +45,44 @@ public class PythonDocumentGeneratorTool {
      * 팀원이 새 filler를 추가하면 여기에도 추가해야 Python 경로를 탄다.
      */
     private static final Set<String> FILLERS = Set.of(
-            "simplified_export_declaration"
+            "commercial_invoice",
+            "packing_list",
+            "simplified_export_declaration",
+            "export_declaration",
+            "price_declaration",
+            "tariff_reduction_application",
+            "domestic_manufacture_certificate",
+            "bill_of_lading"
     );
 
     /** Agent가 쓰는 표시명(예: "간이수출신고서") -> Python doc_type 키. 필요에 따라 계속 추가한다. */
-    private static final Map<String, String> DOCUMENT_TYPE_ALIASES = Map.of(
-            "간이수출신고서", "simplified_export_declaration",
-            "simplified_export_declaration", "simplified_export_declaration",
-            "Simplified Export Declaration", "simplified_export_declaration"
+    private static final Map<String, String> DOCUMENT_TYPE_ALIASES = Map.ofEntries(
+            Map.entry("Commercial Invoice", "commercial_invoice"),
+            Map.entry("상업송장", "commercial_invoice"),
+            Map.entry("commercial_invoice", "commercial_invoice"),
+            Map.entry("Packing List", "packing_list"),
+            Map.entry("포장명세서", "packing_list"),
+            Map.entry("packing_list", "packing_list"),
+            Map.entry("간이수출신고서", "simplified_export_declaration"),
+            Map.entry("Simplified Export Declaration", "simplified_export_declaration"),
+            Map.entry("simplified_export_declaration", "simplified_export_declaration"),
+            Map.entry("수출신고서, 수출신고필증", "export_declaration"),
+            Map.entry("수출신고서·수출신고필증", "export_declaration"),
+            Map.entry("Export Declaration", "export_declaration"),
+            Map.entry("export_declaration", "export_declaration"),
+            Map.entry("가격신고서", "price_declaration"),
+            Map.entry("Price Declaration", "price_declaration"),
+            Map.entry("price_declaration", "price_declaration"),
+            Map.entry("관세감면신청서", "tariff_reduction_application"),
+            Map.entry("Tariff Reduction Application", "tariff_reduction_application"),
+            Map.entry("tariff_reduction_application", "tariff_reduction_application"),
+            Map.entry("국내제조(포괄)확인서", "domestic_manufacture_certificate"),
+            Map.entry("Domestic Manufacture Certificate", "domestic_manufacture_certificate"),
+            Map.entry("domestic_manufacture_certificate", "domestic_manufacture_certificate"),
+            Map.entry("선하증권(Bill of Lading)", "bill_of_lading"),
+            Map.entry("선하증권", "bill_of_lading"),
+            Map.entry("Bill of Lading", "bill_of_lading"),
+            Map.entry("bill_of_lading", "bill_of_lading")
     );
 
     private final TemplateFieldMapper templateFieldMapper;
@@ -84,12 +113,17 @@ public class PythonDocumentGeneratorTool {
      * @param exportContext           수출 건 정보 (국가/품목/HS Code/수출자·수입자 등)
      */
     public PythonGenerationResult generate(String documentTypeDisplayName, Map<String, Object> exportContext) {
+        return generate(documentTypeDisplayName, exportContext, Map.of());
+    }
+
+    public PythonGenerationResult generate(String documentTypeDisplayName, Map<String, Object> exportContext,
+                                           Map<String, String> fieldOverrides) {
         String docType = resolveDocType(documentTypeDisplayName);
         if (docType == null) {
             throw new IllegalArgumentException("Python 생성기가 지원하지 않는 문서 타입입니다: " + documentTypeDisplayName);
         }
 
-        TemplateFieldMapper.MappingResult mapping = templateFieldMapper.mapToValues(docType, exportContext);
+        TemplateFieldMapper.MappingResult mapping = templateFieldMapper.mapToValues(docType, exportContext, fieldOverrides);
         Map<String, Object> values = new LinkedHashMap<>(mapping.values());
         List<TemplateFieldMapper.UnfilledField> stillMissing = new ArrayList<>(mapping.unfilledFields());
 

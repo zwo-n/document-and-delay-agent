@@ -595,6 +595,9 @@ public class LegacyExportWorkflowOrchestrator {
             return doc.getOcrResult();
         }
         if (doc.getGeneratedS3Key() != null) {
+            if (isBinaryGeneratedDocument(doc.getGeneratedS3Key())) {
+                return "양식에 값이 채워진 문서가 생성되었습니다. 다운로드하여 확인하세요.";
+            }
             String raw = documentService.getGeneratedContent(doc);
             if (raw == null) return null;
             try {
@@ -606,6 +609,11 @@ public class LegacyExportWorkflowOrchestrator {
             }
         }
         return null;
+    }
+
+    private boolean isBinaryGeneratedDocument(String key) {
+        String normalized = key.toLowerCase(java.util.Locale.ROOT);
+        return normalized.endsWith(".docx") || normalized.endsWith(".pdf");
     }
 
     /**
@@ -691,6 +699,7 @@ public class LegacyExportWorkflowOrchestrator {
                 .source(doc.getSource())
                 .version(doc.getVersion())
                 .hasOriginalFile(doc.getS3Key() != null)
+                .downloadAvailable(doc.getS3Key() != null || doc.getGeneratedS3Key() != null)
                 .build();
     }
 

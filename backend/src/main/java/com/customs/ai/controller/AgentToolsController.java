@@ -7,11 +7,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * Bedrock Agent Action Group adapter.
+ * Agent Tool 수동 호출/디버깅용 HTTP adapter.
  *
- * <p>Amazon Bedrock Agent는 Java Spring Bean(기존 Tool 클래스들)을 직접 호출할 수 없다.
- * Action Group은 OpenAPI schema로 정의된 REST API만 호출할 수 있으므로, 이 컨트롤러가
- * 그 REST 경계를 제공한다. schema 파일은
+ * <p>운영 Agent 경로는 Action Group의 RETURN_CONTROL 응답을
+ * {@link com.customs.ai.agent.BedrockAgentWorkflowOrchestrator}가 받아
+ * {@link AgentToolService}를 프로세스 내부에서 직접 실행한다. 따라서 Bedrock 서비스가
+ * 이 Controller에 HTTP callback을 보내지는 않는다. schema 파일은
  * {@code resources/bedrock-agent/action-group-openapi.yaml}에 있고, 이 컨트롤러의
  * 각 엔드포인트 경로/요청/응답과 정확히 대응해야 한다.
  *
@@ -19,10 +20,7 @@ import org.springframework.web.bind.annotation.*;
  * 클래스들)에 위임한다 - 이 컨트롤러는 "Bedrock Agent가 호출 가능한 REST 형태로 감싸는" 역할만
  * 한다.
  *
- * <p>이 엔드포인트들은 Bedrock Agent Action Group 전용이며 사용자가 직접 호출하는 화면은
- * 없다. Bedrock Agent 콘솔에서 Action Group을 만들 때 이 서버가 인터넷에서 접근 가능한
- * 주소(API Gateway/ALB 뒤 또는 ngrok 터널)에 있어야 한다 - 로컬 전용으로 두면 Agent가
- * 콜백하지 못한다.
+ * <p>이 엔드포인트는 로컬 검증과 운영 점검을 위해 기존 API 호환 형태로 유지한다.
  */
 @RestController
 @RequestMapping("/api/agent-tools")

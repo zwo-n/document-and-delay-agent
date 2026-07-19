@@ -2,6 +2,10 @@ package com.customs.ai.aws.impl;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
+import software.amazon.awssdk.services.bedrockagentruntime.model.*;
+
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -53,5 +57,54 @@ class DefaultBedrockAgentRuntimeClientWrapperTest {
         var wrapper = newWrapper(false, "", "");
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                 () -> wrapper.invokeAgent("session-1", "테스트 지시"));
+    }
+
+    @Test
+    void OpenAPI_returnControl의_requestBody를_내부_action_요청으로_변환한다() {
+        var wrapper = newWrapper(true, "AGENT123", "ALIAS456");
+        ApiInvocationInput apiInput = ApiInvocationInput.builder()
+                .actionGroup("customs-actions")
+                .apiPath("/api/agent-tools/ocr-document")
+                .httpMethod("POST")
+                .requestBody(ApiRequestBody.builder()
+                        .content(Map.of("application/json", PropertyParameters.builder()
+                                .properties(
+                                        Parameter.builder().name("projectId").type("string").value("proj-1").build(),
+                                        Parameter.builder().name("s3Key").type("string").value("original/a.pdf").build())
+                                .build()))
+                        .build())
+                .build();
+        ReturnControlPayload payload = ReturnControlPayload.builder()
+                .invocationId("inv-1")
+                .invocationInputs(InvocationInputMember.builder().apiInvocationInput(apiInput).build())
+                .build();
+
+        com.customs.ai.aws.BedrockAgentRuntimeClientWrapper.ReturnControl result =
+                ReflectionTestUtils.invokeMethod(wrapper, "toReturnControl", payload);
+
+        assertThat(result).isNotNull();
+        assertThat(result.functionCalls()).singleElement().satisfies(call -> {
+            assertThat(call.function()).isEqualTo("ocr_document");
+            assertThat(call.parameters()).containsEntry("projectId", "proj-1")
+                    .containsEntry("s3Key", "original/a.pdf");
+            assertThat(call.apiPath()).isEqualTo("/api/agent-tools/ocr-document");
+        });
+    }
+
+    @Test
+    void OpenAPI_action_실행결과는_ApiResult로_Agent에게_반환한다() {
+        var wrapper = newWrapper(true, "AGENT123", "ALIAS456");
+        var actionResult = new com.customs.ai.aws.BedrockAgentRuntimeClientWrapper.ActionResult(
+                "customs-actions", "load_project_context", Map.of("projectId", "proj-1"),
+                "/api/agent-tools/load-project-context", "POST");
+
+        InvocationResultMember member = ReflectionTestUtils.invokeMethod(
+                wrapper, "toInvocationResultMember", actionResult);
+
+        assertThat(member).isNotNull();
+        assertThat(member.apiResult()).isNotNull();
+        assertThat(member.functionResult()).isNull();
+        assertThat(member.apiResult().apiPath()).isEqualTo("/api/agent-tools/load-project-context");
+        assertThat(member.apiResult().responseBody()).containsKey("application/json");
     }
 }

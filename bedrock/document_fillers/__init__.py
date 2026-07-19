@@ -22,6 +22,7 @@ from __future__ import annotations
 from typing import Callable, Dict
 
 from . import bill_of_lading as _bill_of_lading
+from . import commercial_invoice as _commercial_invoice
 from . import domestic_manufacture_certificate as _domestic_manufacture_certificate
 from . import export_declaration as _export_declaration
 from . import packing_list as _packing_list
@@ -56,8 +57,10 @@ REFERENCE_DOCX_FILENAMES: Dict[str, str] = {
 # filler가 아직 구현되지 않은 문서 타입은 여기에 등록하지 않는다.
 FILLERS: Dict[str, Callable] = {
     "simplified_export_declaration": _simplified_export_declaration.fill,
+    "commercial_invoice": _commercial_invoice.fill,
     "packing_list": _packing_list.fill,
     "price_declaration": _price_declaration.fill,
+    "tariff_reduction_application": _tariff_reduction_application.fill,
     "domestic_manufacture_certificate": _domestic_manufacture_certificate.fill,
     "bill_of_lading": _bill_of_lading.fill,
     "export_declaration": _export_declaration.fill,

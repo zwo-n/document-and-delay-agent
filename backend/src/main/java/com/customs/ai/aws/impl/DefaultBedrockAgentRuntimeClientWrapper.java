@@ -122,12 +122,24 @@ public class DefaultBedrockAgentRuntimeClientWrapper implements BedrockAgentRunt
         } catch (Exception e) {
             bodyJson = "{\"error\": \"결과 직렬화 실패: " + e.getMessage() + "\"}";
         }
-        FunctionResult functionResult = FunctionResult.builder()
+        if (result.isApiResult()) {
+            boolean failed = result.resultBody().containsKey("error");
+            ApiResult.Builder apiResult = ApiResult.builder()
+                    .actionGroup(result.actionGroup())
+                    .apiPath(result.apiPath())
+                    .httpMethod(result.httpMethod())
+                    .httpStatusCode(failed ? 500 : 200)
+                    .responseBody(Map.of("application/json", ContentBody.builder().body(bodyJson).build()));
+            if (failed) apiResult.responseState(ResponseState.REPROMPT);
+            return InvocationResultMember.builder().apiResult(apiResult.build()).build();
+        }
+
+        FunctionResult.Builder functionResult = FunctionResult.builder()
                 .actionGroup(result.actionGroup())
                 .function(result.function())
-                .responseBody(Map.of("TEXT", ContentBody.builder().body(bodyJson).build()))
-                .build();
-        return InvocationResultMember.builder().functionResult(functionResult).build();
+                .responseBody(Map.of("TEXT", ContentBody.builder().body(bodyJson).build()));
+        if (result.resultBody().containsKey("error")) functionResult.responseState(ResponseState.REPROMPT);
+        return InvocationResultMember.builder().functionResult(functionResult.build()).build();
     }
 
     /**
@@ -178,17 +190,51 @@ public class DefaultBedrockAgentRuntimeClientWrapper implements BedrockAgentRunt
         if (payload.hasInvocationInputs()) {
             for (InvocationInputMember input : payload.invocationInputs()) {
                 FunctionInvocationInput fn = input.functionInvocationInput();
-                if (fn == null) continue;
-                Map<String, String> params = new LinkedHashMap<>();
-                if (fn.hasParameters()) {
-                    for (FunctionParameter p : fn.parameters()) {
-                        params.put(p.name(), p.value());
+                if (fn != null) {
+                    Map<String, String> params = new LinkedHashMap<>();
+                    if (fn.hasParameters()) {
+                        for (FunctionParameter p : fn.parameters()) {
+                            params.put(p.name(), p.value());
+                        }
                     }
+                    calls.add(new FunctionCallRequest(fn.actionGroup(), fn.function(), params));
+                    continue;
                 }
-                calls.add(new FunctionCallRequest(fn.actionGroup(), fn.function(), params));
+
+                ApiInvocationInput api = input.apiInvocationInput();
+                if (api == null) continue;
+                Map<String, String> params = extractApiParameters(api);
+                calls.add(new FunctionCallRequest(api.actionGroup(), functionNameForPath(api.apiPath()), params,
+                        api.apiPath(), api.httpMethod()));
             }
         }
         return new ReturnControl(payload.invocationId(), calls);
+    }
+
+    private Map<String, String> extractApiParameters(ApiInvocationInput api) {
+        Map<String, String> params = new LinkedHashMap<>();
+        if (api.hasParameters()) {
+            for (ApiParameter parameter : api.parameters()) {
+                params.put(parameter.name(), parameter.value());
+            }
+        }
+        ApiRequestBody requestBody = api.requestBody();
+        if (requestBody != null && requestBody.hasContent()) {
+            for (PropertyParameters content : requestBody.content().values()) {
+                if (content == null || !content.hasProperties()) continue;
+                for (Parameter property : content.properties()) {
+                    params.put(property.name(), property.value());
+                }
+            }
+        }
+        return params;
+    }
+
+    private String functionNameForPath(String apiPath) {
+        if (apiPath == null || apiPath.isBlank()) return "";
+        String path = apiPath.endsWith("/") ? apiPath.substring(0, apiPath.length() - 1) : apiPath;
+        String lastSegment = path.substring(path.lastIndexOf('/') + 1);
+        return lastSegment.replace('-', '_');
     }
 
     private String summarizeTrace(TracePart event) {

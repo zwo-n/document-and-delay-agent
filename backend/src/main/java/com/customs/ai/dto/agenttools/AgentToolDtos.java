@@ -53,6 +53,22 @@ public final class AgentToolDtos {
         private String originCountry;
         /** 현재 등록된 문서 종류 -> 상태(UPLOADED/OCR_DONE/GENERATED/VALIDATED 등) */
         private Map<String, String> documents;
+        /** Agent가 OCR 액션의 필수 인자를 추측하지 않고 그대로 사용할 수 있는 문서 메타데이터. */
+        private List<DocumentInfo> documentFiles;
+
+        @Data
+        @Builder
+        @NoArgsConstructor
+        @AllArgsConstructor
+        public static class DocumentInfo {
+            private String documentType;
+            private String status;
+            private String source;
+            private String s3Key;
+            private String fileName;
+            private String contentType;
+            private boolean needsOcr;
+        }
     }
 
     // ---------------- search_required_documents ----------------

@@ -27,4 +27,7 @@ public class WorkflowDocumentView {
 
     /** true면 원본 파일(S3 original/)이 있어 바이너리 그대로 다운로드 가능, false면 생성된 markdown을 다운로드 */
     private boolean hasOriginalFile;
+
+    /** 원본 또는 생성 파일이 실제로 존재해 다운로드 엔드포인트를 호출할 수 있는지 여부. */
+    private boolean downloadAvailable;
 }

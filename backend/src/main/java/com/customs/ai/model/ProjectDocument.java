@@ -60,6 +60,9 @@ public class ProjectDocument {
     /** 생성된 문서의 버전 (수정할 때마다 증가) */
     private Integer version;
 
+    /** DOCX 재생성 시 이전 재검토에서 입력한 값을 유지하기 위한 필드별 사용자 수정값. */
+    private java.util.Map<String, String> fieldOverrides;
+
     /** 업로드 원본 파일명 */
     private String fileName;
 
@@ -129,6 +132,11 @@ public class ProjectDocument {
     @DynamoDbAttribute("version")
     public Integer getVersion() {
         return version;
+    }
+
+    @DynamoDbAttribute("field_overrides")
+    public java.util.Map<String, String> getFieldOverrides() {
+        return fieldOverrides;
     }
 
     @DynamoDbAttribute("file_name")

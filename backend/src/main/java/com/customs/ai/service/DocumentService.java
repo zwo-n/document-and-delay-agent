@@ -220,6 +220,20 @@ public class DocumentService {
         return new String(s3StorageService.download(doc.getGeneratedS3Key()), StandardCharsets.UTF_8);
     }
 
+    /** 기존 DOCX 수정값에 이번 수정값을 누적해 저장하고, 병합된 전체 값을 반환한다. */
+    public Map<String, String> mergeFieldOverrides(String projectId, String documentType,
+                                                    Map<String, String> newOverrides) {
+        ProjectDocument doc = documentRepository.findByProjectIdAndDocumentType(projectId, documentType)
+                .orElseThrow(() -> new IllegalArgumentException("수정할 문서를 찾을 수 없습니다: " + documentType));
+        Map<String, String> merged = new LinkedHashMap<>();
+        if (doc.getFieldOverrides() != null) merged.putAll(doc.getFieldOverrides());
+        if (newOverrides != null) merged.putAll(newOverrides);
+        doc.setFieldOverrides(merged);
+        doc.setUpdatedAt(LocalDateTime.now().format(TS));
+        documentRepository.save(doc);
+        return merged;
+    }
+
     private Map<String, Object> buildContext(Project p) {
         Map<String, Object> context = new LinkedHashMap<>();
         context.put("case_id", p.getProjectId());
